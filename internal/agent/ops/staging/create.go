@@ -166,6 +166,7 @@ func (o *Ops) cloneFiles(prod, stg state.Site) error {
 	case err != nil:
 		return fmt.Errorf("read production's wp-config.php: %w", err)
 	default:
+		cfg = rehost(cfg, hosts(prod, stg.Domain), stg.Domain)
 		if err := sr.Replace(sharedConfig, 0o600, func(f *os.File) error {
 			_, err := f.Write(cfg)
 			return err
@@ -272,7 +273,9 @@ func (o *Ops) configureWordPress(ctx context.Context, prod, stg state.Site, p rp
 	if err := o.wp(ctx, stg, "", "config", "shuffle-salts"); err != nil {
 		return fmt.Errorf("staging salts: %w", err)
 	}
-	if err := o.rewriteURLs(ctx, stg, prod.Domain, stg.Domain, "--all-tables", "--precise"); err != nil {
+	// Every name of production's, its aliases too: WordPress may call
+	// itself www.<domain>, and links may use any of them.
+	if err := o.rewriteURLs(ctx, stg, hosts(prod, stg.Domain), stg.Domain, "--all-tables", "--precise"); err != nil {
 		return fmt.Errorf("staging address: %w", err)
 	}
 	if err := o.wp(ctx, stg, "", "option", "update", "blog_public", "0"); err != nil {

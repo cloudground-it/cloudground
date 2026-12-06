@@ -81,8 +81,10 @@ runs. **Recreate** is the API's: `DeleteSite` of the old copy, a new record,
 6. **Configuration**: production's `shared/wp-config.php`, read without
    following a link at its name and required to be a regular file, becomes
    staging's (mode 0600, staging's user). A missing one is skipped; any
-   other failure to read it fails the clone. When the copy links the object
-   cache drop-in, staging gets its own `shared/object-cache.php`.
+   other failure to read it fails the clone. Every name of production's is
+   rewritten to staging's in the copy (the plain form of §4), so `WP_HOME`
+   and `WP_SITEURL`, where defined, name staging. When the copy links the
+   object cache drop-in, staging gets its own `shared/object-cache.php`.
 7. **Database** (production's database enabled and local): production is
    dumped into a root-only file under the agent's work directory, imported
    into staging's database through the sandboxed client as an account
@@ -99,8 +101,12 @@ runs. **Recreate** is the API's: `DeleteSite` of the old copy, a new record,
      production's (the old clone ignored a failed delete);
    - `config shuffle-salts`: a staging compromise cannot forge production
      login cookies;
-   - the URL rewrite (§4) from production's domain to staging's, over all
-     tables, `--precise`;
+   - the URL rewrite (§4) from each of production's names, its domain and
+     aliases, to staging's, over all tables, `--precise`. The domain alone
+     was not enough: a site whose WordPress calls itself `www.<domain>`
+     kept production's address, its pages loaded production's scripts and
+     fonts (cross-origin modules, blocked) and its admin led to
+     production's;
    - `blog_public` = `0`: WordPress then sends `noindex`.
 9. **Finish**: the skeleton's ownership is re-asserted (`LockSkeleton`),
    staging's configuration is rendered with its own record — the password
@@ -123,10 +129,13 @@ hashing). Each list is sorted and holds at most 1000 paths; a release of
 
 ## 4. URL rewrite
 
-`wp search-replace` of the site's address as `//<from>` and, as a second
+`wp search-replace` of a site's address as `//<from>` and, as a second
 pass, in its JSON-escaped form `\/\/<from>` (block attributes and other JSON
 in post content store URLs that way, and a single pass left them pointing
-at the other site). Both schemes are covered by the `//` form.
+at the other site). Both schemes are covered by the `//` form. With several
+names to replace (a clone, §2.8), each gets its two passes, the longest
+name first: a name that begins another (`example.com`, `example.com.au`)
+would otherwise rewrite part of it.
 
 ## 5. Tables and the push policy
 
@@ -165,9 +174,15 @@ not keep a copy.
 5. **Replace** (ops/db): production's database is saved whole, the dump is
    imported over it (the other tables stay); a failure here or in any later
    step puts production back exactly as it was.
-6. **WordPress**: the URL rewrite (§4) from staging's domain to
-   production's, limited to the pushed tables, `--skip-columns=guid`, as
-   production's user. Then, for each pushed `*_options` table, production's
+6. **WordPress**: the URL rewrite (§4) from staging's domain to the name
+   production's WordPress gives itself, limited to the pushed tables,
+   `--skip-columns=guid`, as production's user. That name is read before
+   the import: the host of `wp option get home --skip-plugins
+   --skip-themes` (the last output line that is a URL, as a plugin may
+   print around it), when it is one of production's names; otherwise the
+   canonical host, otherwise the domain. Rewritten to the bare domain, a
+   site whose WordPress and canonical host are `www.<domain>` redirected
+   between the two names forever. Then, for each pushed `*_options` table, production's
    own `blog_public` value, read before the import, is written back:
    staging's is `0`, and pushing settings used to de-index production.
 7. **Commit**, then **refresh** production (ops/wp `Refresh`): its object
@@ -184,8 +199,11 @@ its backup slot (R-0.10), and purges the page cache afterwards.
 Unit (`staging_test.go`, Linux): the pair checks; the clone's links
 relative and resolving inside staging, production's config unchanged; the
 policy for each kind of store; a push rejected before any database call;
-a push's URL rewrite in both forms, `blog_public` written back, the refresh
-called; a failed rewrite rolls production back; the diff's three lists.
+a clone's rewrite of every production name, longest first, in the
+database and in the copied `wp-config.php`; a push's URL rewrite in both
+forms to the name production's WordPress gives itself (www, a path, noise
+around it, no answer, a failed read, a foreign host), `blog_public` written
+back, the refresh called; a failed rewrite rolls production back; the diff's three lists.
 Agent (`internal/agent`): rollback without deadlock; a planted link at
 production's uploads fails the clone and leaves nothing; lock ordering on a
 deleted site; the password file removed with the site.
