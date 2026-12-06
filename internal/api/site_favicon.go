@@ -10,16 +10,19 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
+	"encoding/xml"
 	"html"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cloudground-it/cloudground/internal/state"
 	"github.com/cloudground-it/cloudground/internal/version"
@@ -250,7 +253,8 @@ func (fx *faviconFetch) get(ctx context.Context, u *url.URL, limit int64, follow
 	}
 }
 
-// icon fetches u and keeps it when its first bytes name an image type.
+// icon fetches u and keeps it when its first bytes name an image type (an
+// SVG must also be one a browser can draw).
 func (fx *faviconFetch) icon(ctx context.Context, u *url.URL, follow bool) *favicon {
 	body, _, ok := fx.get(ctx, u, faviconMaxIcon, follow)
 	if !ok || len(body) > faviconMaxIcon {
@@ -277,14 +281,91 @@ func iconType(b []byte) string {
 		return "image/jpeg"
 	case len(b) >= 12 && bytes.Equal(b[:4], []byte("RIFF")) && bytes.Equal(b[8:12], []byte("WEBP")):
 		return "image/webp"
-	case isSVG(b):
+	case isSVG(b) && wellFormedSVG(b):
 		return "image/svg+xml"
 	}
 	return ""
 }
 
+var (
+	// svgEncodingRe is the encoding an XML prolog declares.
+	svgEncodingRe = regexp.MustCompile(`^\s*<\?xml\s[^>]*?\bencoding\s*=\s*["']([A-Za-z0-9._-]+)["']`)
+	// svgEntityRe is an entity the doctype declares with a plain value, as
+	// Illustrator writes for its namespaces (<!ENTITY ns_svg "http://...">).
+	svgEntityRe = regexp.MustCompile(`<!ENTITY\s+([A-Za-z_][A-Za-z0-9._-]*)\s+(?:"([^"<&%]*)"|'([^'<&%]*)')\s*>`)
+)
+
+// wellFormedSVG reports whether a browser can draw b: well-formed XML, one
+// root element, <svg>, in UTF-8 unless the prolog names ASCII or a Latin-1
+// encoding (#238). A favicon.svg with Latin-1 bytes and no such prolog
+// passed the first-bytes check, stopped the lookup, and showed as a broken
+// image; now the next candidate is tried.
+func wellFormedSVG(b []byte) bool {
+	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
+	d := xml.NewDecoder(bytes.NewReader(b))
+	d.Strict = true
+	enc := "utf-8"
+	if m := svgEncodingRe.FindSubmatch(b); m != nil {
+		enc = strings.ToLower(string(m[1]))
+	}
+	switch enc {
+	case "utf-8", "utf8":
+		if !utf8.Valid(b) {
+			return false
+		}
+	case "us-ascii", "ascii":
+		if !utf8.Valid(b) {
+			return false
+		}
+		d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	case "iso-8859-1", "iso8859-1", "latin1", "latin-1", "windows-1252", "cp1252":
+		// Every byte is a character; the rare differences of windows-1252
+		// do not change whether the document is well-formed.
+		d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) {
+			raw, err := io.ReadAll(r)
+			if err != nil {
+				return nil, err
+			}
+			var sb strings.Builder
+			for _, c := range raw {
+				sb.WriteRune(rune(c))
+			}
+			return strings.NewReader(sb.String()), nil
+		}
+	default:
+		return false
+	}
+	d.Entity = map[string]string{}
+	for _, m := range svgEntityRe.FindAllSubmatch(b, -1) {
+		d.Entity[string(m[1])] = string(m[2]) + string(m[3])
+	}
+	root, depth := false, 0
+	for {
+		tok, err := d.Token()
+		if err == io.EOF {
+			return root && depth == 0
+		}
+		if err != nil {
+			return false
+		}
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if depth == 0 {
+				if root || t.Name.Local != "svg" {
+					return false
+				}
+				root = true
+			}
+			depth++
+		case xml.EndElement:
+			depth--
+		}
+	}
+}
+
 // isSVG reports whether b starts with an <svg> element, after a byte-order
-// mark, an XML prolog, comments, a doctype and white space.
+// mark, an XML prolog, comments, a doctype (its internal subset included)
+// and white space.
 func isSVG(b []byte) bool {
 	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
 	for {
@@ -297,6 +378,10 @@ func isSVG(b []byte) bool {
 			end = []byte("-->")
 		case bytes.HasPrefix(b, []byte("<!")):
 			end = []byte(">")
+			// A doctype's internal subset holds declarations of its own.
+			if open, gt := bytes.IndexByte(b, '['), bytes.IndexByte(b, '>'); open >= 0 && open < gt {
+				end = []byte("]>")
+			}
 		default:
 			if !bytes.HasPrefix(b, []byte("<svg")) || len(b) < 5 {
 				return false
