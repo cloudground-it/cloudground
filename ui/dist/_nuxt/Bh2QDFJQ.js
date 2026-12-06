@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Sn as e,in as t}from"#entry";var n=null;function r(){let r=t(),i=e(`capabilities`,()=>null);return!i.value&&!n&&(n=r.get(`/api/system/capabilities`).then(e=>{i.value=e}).catch(()=>{}).finally(()=>{n=null})),i}export{r as t};
