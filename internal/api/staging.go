@@ -115,6 +115,11 @@ func (st stagingService) record(prod state.Site, root string) (state.Site, siteS
 		// Nor its redirects (#83): the canonical host is the original's name
 		// and a rule's target may be the original itself.
 		s.Config.Redirects = state.SiteRedirects{}
+		// Nor its SFTP or shell switches: the clone makes the copy's user
+		// without either, as for a new site, and copies no SSH key. Inherited,
+		// they said on while sshd refused the login and cg-shell-<id> did not
+		// exist.
+		s.Config.SFTPEnabled, s.Config.SFTPKeysOnly, s.Config.ShellEnabled = false, false, false
 		return nil
 	})
 	if err != nil {
