@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{at as e,rt as t}from"#entry";var n=[`onPointermove`,`onPointerenter`,`onPointerleave`,`data-grace-area-trigger`];function r(r,i){return i===`root`?e(r,n):t(r,[`data-state`,...n])}export{r as t};

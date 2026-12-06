@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{bn as e,jr as t,qt as n,s as r}from"#entry";function i(){let i=r(),{t:a}=n(),o=t(!1);async function s(t,n){o.value=!0;try{return await t(),n&&i.add({title:n,color:`success`,icon:`i-cg-check-circle`}),!0}catch(t){return i.add({title:a(`common.failed`),description:e(t),color:`error`,icon:`i-cg-alert-circle`}),!1}finally{o.value=!1}}return{busy:o,run:s}}export{i as t};

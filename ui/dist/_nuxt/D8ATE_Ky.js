@@ -1,0 +1,1 @@
+import{Tn as e,_n as t,wn as n,yn as r}from"#entry";var i=n(async()=>{let{session:n,load:i}=r();if(n.value||await i(),!n.value)return e(t)});export{i as default};

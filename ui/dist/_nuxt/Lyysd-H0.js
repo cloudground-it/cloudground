@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Sn as e,in as t,mn as n}from"#entry";function r(e,t){return e?.[t]||t}var i=null;function a(){let a=t(),o=e(`taskNames`,()=>({})),s=e(`taskNames:locale`,()=>``);function c(){let e=n.value;s.value!==e&&i!==e&&(i=e,a.get(`/api/tasks/names`,{background:!0,skipAuthRedirect:!0}).then(t=>{n.value===e&&(o.value=t,s.value=e)}).catch(()=>{}).finally(()=>{i===e&&(i=null)}))}return c(),{names:o,label:e=>(s.value!==n.value&&c(),r(o.value,e))}}export{a as t};

@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{bn as e,jr as t}from"#entry";function n(n){let r=t(null),i=t(null),a=t(!0);async function o(){try{r.value=await n(),i.value=null}catch(t){i.value=e(t)}finally{a.value=!1}}return o(),{data:r,error:i,pending:a,refresh:o}}export{n as t};
