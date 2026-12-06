@@ -7,6 +7,16 @@ nothing else.
 Entries say what a person running the panel will notice. The reasons and the measurements are in
 the commits.
 
+## v1.1.2
+
+- **SFTP and the SSH shell of a staging copy work when you turn them on**: a copy showed them on,
+  as on the live site, but the server had made it without either, so every login was refused. A
+  new copy now starts with both off, like a new site, and without the live site's keys: turn on
+  what you need from the copy's SSH page and add your keys there.
+
+**A staging copy made before this update** still shows them on: turn SFTP and the shell off and
+on again from the copy's SSH page, or recreate the copy.
+
 ## v1.1.1
 
 - **a staging copy of a site that uses `www.` works**: when WordPress called itself

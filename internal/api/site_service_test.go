@@ -127,9 +127,11 @@ func TestStagingServiceWithoutACopy(t *testing.T) {
 		t.Fatal("recreate without a copy")
 	}
 
-	// The original is in maintenance: its copy is not, and has no key.
+	// The original is in maintenance, with SFTP and a shell: its copy is
+	// in none of them, and has no maintenance key.
 	prod, err := s.Store.MutateSite(prod.ID, func(x *state.Site) error {
 		x.Config.Maintenance = state.SiteMaintenance{Enabled: true, Key: "0123456789abcdef0123456789abcdef", Message: "back soon"}
+		x.Config.SFTPEnabled, x.Config.SFTPKeysOnly, x.Config.ShellEnabled = true, true, true
 		return nil
 	})
 	if err != nil {
@@ -141,6 +143,9 @@ func TestStagingServiceWithoutACopy(t *testing.T) {
 	}
 	if m := stg.Config.Maintenance; m.Enabled || m.Key != "" || m.Message != "back soon" {
 		t.Fatalf("the copy inherited the maintenance mode: %+v", m)
+	}
+	if c := stg.Config; c.SFTPEnabled || c.SFTPKeysOnly || c.ShellEnabled {
+		t.Fatalf("the copy inherited SFTP or the shell: sftp %v keys-only %v shell %v", c.SFTPEnabled, c.SFTPKeysOnly, c.ShellEnabled)
 	}
 	if stg.Domain != "staging.solo.example.com" || stg.StagingOf != prod.ID || stg.Config.StagingAuthHash == "" {
 		t.Fatalf("staging = %+v", stg)
