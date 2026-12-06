@@ -278,7 +278,8 @@ func TestIconType(t *testing.T) {
 		"\xff\xd8\xff\xe0....":                  "image/jpeg",
 		"RIFF\x10\x00\x00\x00WEBPVP8 ":          "image/webp",
 		"\xef\xbb\xbf <svg viewBox='0 0 1 1'/>": "image/svg+xml",
-		"<!DOCTYPE svg><svg>":                   "image/svg+xml",
+		"<!DOCTYPE svg><svg/>":                  "image/svg+xml",
+		"<!DOCTYPE svg><svg>":                   "",
 		"<svgx>":                                "",
 		"<html><svg></svg></html>":              "",
 		"<!-- never closed <svg>":               "",
@@ -288,6 +289,47 @@ func TestIconType(t *testing.T) {
 		if got := iconType([]byte(in)); got != want {
 			t.Errorf("iconType(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// An SVG must be one a browser can draw (#238): well-formed, one <svg>
+// root, in UTF-8 unless its prolog names a Latin-1 encoding.
+func TestIconTypeSVGWellFormed(t *testing.T) {
+	ns := ` xmlns="http://www.w3.org/2000/svg"`
+	for in, want := range map[string]string{
+		"<svg" + ns + "><!-- «» --></svg>":                                                                                 "image/svg+xml",
+		"<svg" + ns + "><!-- \xab\xbb --></svg>":                                                                           "",
+		"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><svg" + ns + "><!-- \xab\xbb --></svg>":                            "image/svg+xml",
+		"<?xml version='1.0' encoding='windows-1252'?><svg" + ns + "><title>\x93x\x94</title></svg>":                       "image/svg+xml",
+		"<?xml version=\"1.0\" encoding=\"UTF-16\"?><svg" + ns + "/>":                                                      "",
+		"<?xml version=\"1.0\" encoding=\"US-ASCII\"?><svg" + ns + "/>":                                                    "image/svg+xml",
+		"<svg" + ns + "><g></svg>":                                                                                         "",
+		"<svg" + ns + "/><svg" + ns + "/>":                                                                                 "",
+		"<svg" + ns + "><text>&nbsp;</text></svg>":                                                                         "",
+		"<!DOCTYPE svg [<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">]><svg xmlns=\"&ns_svg;\"><text>&amp;</text></svg>": "image/svg+xml",
+		string(testSVG): "image/svg+xml",
+	} {
+		if got := iconType([]byte(in)); got != want {
+			t.Errorf("iconType(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A page that links a Latin-1 SVG first and a valid ICO answers the ICO
+// (#238): the broken SVG no longer stops the lookup.
+func TestFaviconSkipsABrokenSVG(t *testing.T) {
+	s, _, ts := testServer(t)
+	admin := setupAdmin(t, s, ts)
+	site := seedActiveSite(t, s, "latin.example.com", state.SiteWordPress, "", 0)
+	broken := []byte("<svg xmlns=\"http://www.w3.org/2000/svg\"><!-- \xab logo \xbb --><rect/></svg>")
+	withFakeNginx(t, s, map[string]func(http.ResponseWriter, *http.Request){
+		"latin.example.com/":            serve("text/html", []byte(`<link rel="icon" href="/favicon.ico" sizes="32x32"><link rel="icon" type="image/svg+xml" href="/favicon.svg">`)),
+		"latin.example.com/favicon.svg": serve("image/svg+xml", broken),
+		"latin.example.com/favicon.ico": serve("image/x-icon", testICO),
+	})
+	resp, body := getFavicon(t, admin, site.ID, "")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "image/x-icon" || !bytes.Equal(body, testICO) {
+		t.Fatalf("favicon = %d %s %q", resp.StatusCode, resp.Header.Get("Content-Type"), body)
 	}
 }
 

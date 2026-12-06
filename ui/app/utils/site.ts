@@ -56,6 +56,14 @@ export function siteFavicon(id: number): Promise<string | null> {
   return url
 }
 
+/**
+ * An icon the browser could not draw (issue 238): the site shows its type's icon,
+ * here and wherever else it is shown, until the entry expires.
+ */
+export function brokenFavicon(id: number) {
+  favicons.set(id, { at: Date.now(), url: Promise.resolve(null) })
+}
+
 function dataURL(b: Blob): Promise<string | null> {
   return new Promise((resolve) => {
     const r = new FileReader()

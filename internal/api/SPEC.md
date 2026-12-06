@@ -1607,8 +1607,14 @@ internal key goes with it, so the staging password does not stop it.
    on the site's names. `/favicon.ico` follows none: WordPress redirects it to its own
    logo when the site has no icon.
 4. An icon is at most 100 KiB, and its first bytes decide: PNG, ICO, GIF, JPEG, WebP
-   or SVG (`<svg` after an XML prolog, comments, a doctype and white space). The
-   content type sent is the one those bytes name, never the site's.
+   or SVG (`<svg` after an XML prolog, comments, a doctype and white space). An SVG
+   must also be one a browser can draw: well-formed XML (`encoding/xml`, strict, the
+   doctype's plain entities known) with one `<svg>` root, in UTF-8 unless the prolog
+   names ASCII or a Latin-1 encoding (ISO-8859-1, windows-1252); any other is not an
+   image and the next candidate is tried (#238: a Latin-1 `favicon.svg` stopped the
+   lookup and showed as a broken image). The content type sent is the one those bytes
+   name, never the site's. The UI shows the site type's icon when the browser still
+   cannot draw an icon (the image's `error`), until its own copy expires.
 5. A lookup takes 5 s at most; at most 4 run at once across the panel, and one per
    site (a second request waits for the first's answer). Answers are kept in memory
    per site and domain: an icon 6 hours, none 30 minutes. A restart forgets them.
