@@ -18,6 +18,13 @@ the commits.
   domain, even on a site whose address is `www.<domain>`. With the settings table among those
   pushed, the site would redirect between the two names without end. A push now uses the
   address the live WordPress has.
+- **a site icon the browser cannot draw no longer shows as a broken image**: an SVG icon saved
+  with the wrong characters stopped the panel from looking further, and the site list showed a
+  broken image for hours. The panel now skips an SVG that is not valid and uses the site's next
+  icon, such as its ICO or PNG. If the browser still cannot draw the icon, the panel shows the
+  site type's icon.
+- updated: Nuxt 4.7.1, Nuxt UI 4.13.1, @nuxtjs/i18n 10.7, VueUse 15.1, CodeMirror, the MySQL
+  driver 1.11, pkg/sftp 1.13.13.
 
 **A staging copy made before this update** keeps the wrong address: recreate it from the site's
 Staging page after updating. **Upgrading from v1.1.0** is one update, from the panel or with
