@@ -7,6 +7,22 @@ nothing else.
 Entries say what a person running the panel will notice. The reasons and the measurements are in
 the commits.
 
+## v1.1.1
+
+- **a staging copy of a site that uses `www.` works**: when WordPress called itself
+  `www.<domain>`, the copy kept that address. Its pages loaded scripts and fonts from the live
+  site, which the browser blocks, so they stayed blank, and its admin led to the live site's.
+  The copy now gets its own address for every name of the site, `www.` and the other aliases
+  included, in the database and in `wp-config.php`.
+- **pushing tables from staging keeps the live site's address**: a push wrote back the bare
+  domain, even on a site whose address is `www.<domain>`. With the settings table among those
+  pushed, the site would redirect between the two names without end. A push now uses the
+  address the live WordPress has.
+
+**A staging copy made before this update** keeps the wrong address: recreate it from the site's
+Staging page after updating. **Upgrading from v1.1.0** is one update, from the panel or with
+`cgctl update`.
+
 ## v1.1.0
 
 - **each site shows its own icon**: the site list has a column with the icon a browser shows for

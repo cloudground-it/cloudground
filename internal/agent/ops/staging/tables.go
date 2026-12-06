@@ -181,9 +181,12 @@ func (o *Ops) Push(ctx context.Context, p rpc.SyncStagingDBParams) (map[string]a
 			return nil, agentrpc.Invalid("table %s holds %s of the live site and is never pushed", t, why)
 		}
 	}
-	// Production's own indexing setting, put back after the push.
+	// Production's own indexing setting, put back after the push, and the
+	// name its WordPress uses, which the pushed rows are rewritten to.
 	public := map[string]string{}
+	var prodHost string
 	if isWordPress(prod) {
+		prodHost = o.wordPressHost(ctx, prod)
 		for _, t := range p.Tables {
 			if !strings.HasSuffix(strings.ToLower(t), "_options") {
 				continue
@@ -218,7 +221,7 @@ func (o *Ops) Push(ctx context.Context, p rpc.SyncStagingDBParams) (map[string]a
 	}
 	if isWordPress(prod) {
 		extra := append(append([]string{}, p.Tables...), "--precise", "--skip-columns=guid")
-		if err := o.rewriteURLs(ctx, prod, stg.Domain, prod.Domain, extra...); err != nil {
+		if err := o.rewriteURLs(ctx, prod, []string{strings.ToLower(stg.Domain)}, prodHost, extra...); err != nil {
 			return nil, tx.Rollback(fmt.Errorf("rewrite the pushed addresses: %w", err))
 		}
 		for t, v := range public {

@@ -4,10 +4,15 @@
 package staging
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
+	"net/url"
 	"path"
 	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
 
 	"github.com/cloudground-it/cloudground/internal/agent/host"
 	"github.com/cloudground-it/cloudground/internal/agent/ops/db"
@@ -107,7 +112,13 @@ func localDB(s state.Site) bool {
 // wp runs one wp-cli command as the site's user on its live release, with
 // secret, when not empty, on stdin.
 func (o *Ops) wp(ctx context.Context, s state.Site, secret string, args ...string) error {
-	_, err := o.WP.Run(ctx, host.Invocation{
+	_, err := o.wpOut(ctx, s, secret, args...)
+	return err
+}
+
+// wpOut is wp, returning what the command printed.
+func (o *Ops) wpOut(ctx context.Context, s state.Site, secret string, args ...string) ([]byte, error) {
+	return o.WP.Run(ctx, host.Invocation{
 		User:    s.SystemUser,
 		Path:    path.Join(s.RootPath, "current"),
 		Args:    args,
@@ -115,20 +126,87 @@ func (o *Ops) wp(ctx context.Context, s state.Site, secret string, args ...strin
 		Slice:   site.Slice(s.SystemUser),
 		Sandbox: phpfpm.RunSandbox(s),
 	})
-	return err
 }
 
-// rewriteURLs replaces the site address from with to (SPEC §4): the plain
-// form and the JSON-escaped one, each its own pass. extra limits the
-// tables and columns.
-func (o *Ops) rewriteURLs(ctx context.Context, s state.Site, from, to string, extra ...string) error {
-	for _, form := range [][2]string{
-		{"//" + from, "//" + to},
-		{`\/\/` + from, `\/\/` + to},
-	} {
-		args := append([]string{"search-replace", form[0], form[1]}, extra...)
-		if err := o.wp(ctx, s, "", args...); err != nil {
-			return err
+// hosts are the names a site answers to, its domain and aliases, lowercased
+// and longest first: a name that begins another (example.com and
+// example.com.au) is replaced after it. Names in skip are left out.
+func hosts(s state.Site, skip ...string) []string {
+	seen := map[string]bool{}
+	for _, h := range skip {
+		seen[strings.ToLower(h)] = true
+	}
+	var out []string
+	for _, h := range append([]string{s.Domain}, s.Aliases...) {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		out = append(out, h)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return len(out[i]) > len(out[j]) })
+	return out
+}
+
+// rehost replaces the addresses of from with to in b, in the plain form of
+// the URL rewrite (§4): the copy of production's wp-config.php, where
+// WP_HOME and WP_SITEURL would otherwise keep naming production.
+func rehost(b []byte, from []string, to string) []byte {
+	for _, h := range from {
+		b = bytes.ReplaceAll(b, []byte("//"+h), []byte("//"+to))
+	}
+	return b
+}
+
+// homeRe is the answer of `wp option get home`.
+var homeRe = regexp.MustCompile(`^https?://\S+$`)
+
+// wordPressHost is the name production's WordPress gives itself, the host
+// of its home address, when that is one of production's names; else the
+// canonical host, else the domain (§6). Pushed rows are rewritten to it:
+// rewritten to the bare domain, a site whose WordPress and canonical host
+// are www.<domain> redirected between the two names forever.
+func (o *Ops) wordPressHost(ctx context.Context, prod state.Site) string {
+	fallback := strings.ToLower(prod.Domain)
+	if c := strings.ToLower(prod.Config.Redirects.Canonical); c != "" {
+		fallback = c
+	}
+	out, err := o.wpOut(ctx, prod, "", "option", "get", "home", "--skip-plugins", "--skip-themes")
+	if err != nil {
+		o.log().Warn("reading production's WordPress address failed; using its canonical name", "site", prod.Domain, "host", fallback, "err", err)
+		return fallback
+	}
+	line, ok := host.WPLine(out, homeRe)
+	if !ok {
+		return fallback
+	}
+	u, err := url.Parse(line)
+	if err != nil {
+		return fallback
+	}
+	h := strings.ToLower(u.Hostname())
+	for _, name := range hosts(prod) {
+		if h == name {
+			return h
+		}
+	}
+	return fallback
+}
+
+// rewriteURLs replaces each address of from with to (SPEC §4), in order:
+// the plain form and the JSON-escaped one, each its own pass. extra limits
+// the tables and columns.
+func (o *Ops) rewriteURLs(ctx context.Context, s state.Site, from []string, to string, extra ...string) error {
+	for _, h := range from {
+		for _, form := range [][2]string{
+			{"//" + h, "//" + to},
+			{`\/\/` + h, `\/\/` + to},
+		} {
+			args := append([]string{"search-replace", form[0], form[1]}, extra...)
+			if err := o.wp(ctx, s, "", args...); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

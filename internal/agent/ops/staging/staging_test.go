@@ -24,15 +24,22 @@ type fakeWP struct {
 	mu    sync.Mutex
 	calls []host.Invocation
 	fail  func(args []string) error
+	// out is what a command prints.
+	out func(args []string) string
 }
 
 func (f *fakeWP) Run(_ context.Context, inv host.Invocation) ([]byte, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, inv)
-	fail := f.fail
+	fail, out := f.fail, f.out
 	f.mu.Unlock()
 	if fail != nil {
-		return nil, fail(inv.Args)
+		if err := fail(inv.Args); err != nil {
+			return nil, err
+		}
+	}
+	if out != nil {
+		return []byte(out(inv.Args)), nil
 	}
 	return nil, nil
 }
@@ -341,6 +348,7 @@ func TestPushRewritesKeepsIndexingAndRefreshes(t *testing.T) {
 		t.Fatalf("production imported %q", f.maria.Imported["site_3"])
 	}
 	want := []string{
+		`cg-site-3: option get home --skip-plugins --skip-themes`,
 		`cg-site-3: search-replace //staging.shop.example.com //shop.example.com wp_options wp_terms --precise --skip-columns=guid`,
 		`cg-site-3: search-replace \/\/staging.shop.example.com \/\/shop.example.com wp_options wp_terms --precise --skip-columns=guid`,
 	}
@@ -367,6 +375,57 @@ func TestPushRewritesKeepsIndexingAndRefreshes(t *testing.T) {
 		if strings.HasPrefix(e.Name(), "db-push-") {
 			t.Errorf("the dump was left in the work directory: %s", e.Name())
 		}
+	}
+}
+
+// A push rewrites staging's address to the name production's WordPress
+// gives itself, www included, whatever a plugin prints around it; with no
+// usable answer, to the canonical host, else the domain. Rewritten to the
+// bare domain, a site whose WordPress and canonical host are www redirected
+// between the two forever.
+func TestPushRewritesToWordPressHost(t *testing.T) {
+	for _, tc := range []struct {
+		name, out, canonical, want string
+		fail                       bool
+	}{
+		{"home is www", "PHP Deprecated: something\nhttps://www.shop.example.com\n", "", "www.shop.example.com", false},
+		{"home with a path", "https://WWW.shop.example.com/blog\n", "", "www.shop.example.com", false},
+		{"home is the domain", "https://shop.example.com", "www.shop.example.com", "shop.example.com", false},
+		{"no answer, canonical", "", "www.shop.example.com", "www.shop.example.com", false},
+		{"wp-cli failed, canonical", "", "www.shop.example.com", "www.shop.example.com", true},
+		{"foreign home, domain", "https://elsewhere.example.org", "", "shop.example.com", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := pushFixture(t)
+			f.prod.Aliases = []string{"www.shop.example.com"}
+			f.prod.Config.Redirects.Canonical = tc.canonical
+			f.wp.out = func(args []string) string {
+				if strings.Join(args, " ") == "option get home --skip-plugins --skip-themes" {
+					return tc.out
+				}
+				return ""
+			}
+			if tc.fail {
+				f.wp.fail = func(args []string) error {
+					if args[0] == "option" {
+						return errors.New("wp-cli died")
+					}
+					return nil
+				}
+			}
+			if _, err := f.Push(context.Background(), rpc.SyncStagingDBParams{Production: f.prod, Staging: f.stg, Tables: []string{"wp_options"}}); err != nil {
+				t.Fatal(err)
+			}
+			got := strings.Join(f.wp.lines(), "\n")
+			for _, w := range []string{
+				"cg-site-3: search-replace //staging.shop.example.com //" + tc.want + " wp_options --precise --skip-columns=guid",
+				`cg-site-3: search-replace \/\/staging.shop.example.com \/\/` + tc.want + " wp_options --precise --skip-columns=guid",
+			} {
+				if !strings.Contains(got, w) {
+					t.Errorf("missing %q in\n%s", w, got)
+				}
+			}
+		})
 	}
 }
 
@@ -407,6 +466,46 @@ func TestPushNeedsTheTablesOnStaging(t *testing.T) {
 		if _, err := f.Push(context.Background(), rpc.SyncStagingDBParams{Production: f.prod, Staging: f.stg, Tables: bad}); err == nil {
 			t.Errorf("accepted tables %q", bad)
 		}
+	}
+}
+
+// A clone rewrites every name of production's to staging's, longest
+// first, in the database and in the copied wp-config.php: a site whose
+// WordPress called itself www.<domain> kept production's address, so its
+// pages loaded production's scripts and its admin led to production's.
+func TestCreateRewritesEveryProductionName(t *testing.T) {
+	f := newFixture(t)
+	f.production(t, false)
+	f.prod.Aliases = []string{"www.shop.example.com", "SHOP.example.com", "shop.example.com.au"}
+	f.prod.Config.Redirects.Canonical = "www.shop.example.com"
+	f.maria.Dumps["site_3"] = "-- production\n"
+	prodCfg := filepath.Join(f.prod.RootPath, "shared", "wp-config.php")
+	cfg := "<?php define('WP_HOME', 'https://www.shop.example.com'); define('WP_SITEURL', 'http://shop.example.com/wp');"
+	write(t, prodCfg, cfg)
+	if _, err := f.Create(context.Background(), rpc.StagingParams{Production: f.prod, Staging: f.stg, DBPassword: "db-secret"}); err != nil {
+		t.Fatal(err)
+	}
+	var rewrites []string
+	for _, l := range f.wp.lines() {
+		if strings.Contains(l, "search-replace") {
+			rewrites = append(rewrites, l)
+		}
+	}
+	want := []string{}
+	for _, h := range []string{"www.shop.example.com", "shop.example.com.au", "shop.example.com"} {
+		want = append(want,
+			"cg-site-4: search-replace //"+h+" //staging.shop.example.com --all-tables --precise",
+			`cg-site-4: search-replace \/\/`+h+` \/\/staging.shop.example.com --all-tables --precise`)
+	}
+	if strings.Join(rewrites, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("rewrites:\n%s\nwant:\n%s", strings.Join(rewrites, "\n"), strings.Join(want, "\n"))
+	}
+	got, _ := os.ReadFile(filepath.Join(f.stg.RootPath, "shared", "wp-config.php"))
+	if w := "<?php define('WP_HOME', 'https://staging.shop.example.com'); define('WP_SITEURL', 'http://staging.shop.example.com/wp');"; string(got) != w {
+		t.Fatalf("staging's wp-config.php:\n%s\nwant:\n%s", got, w)
+	}
+	if after, _ := os.ReadFile(prodCfg); string(after) != cfg {
+		t.Fatal("production's wp-config.php changed")
 	}
 }
 
