@@ -124,6 +124,50 @@ func TestPrecompressStaleAndPlanted(t *testing.T) {
 	}
 }
 
+// A core update writes over the live release's files in place: their .gz
+// must follow, what is current must stay as it is, and nothing is added.
+func TestRefreshPrecompressed(t *testing.T) {
+	dir := t.TempDir()
+	r := testRoot(t, dir)
+	if n, err := RefreshPrecompressed(ctx, r, 1); n != 0 || err != nil {
+		t.Fatalf("a site with no release: %d, %v", n, err)
+	}
+	rel := filepath.Join(dir, "releases", "initial")
+	oldCSS, newCSS := strings.Repeat("a{color:red}\n", 200), strings.Repeat("b{color:blue}\n", 200)
+	mkTree(t, rel, map[string]string{"bar.css": oldCSS, "same.css": oldCSS, "small.js": oldCSS, "logo.svg": oldCSS})
+	os.Symlink("releases/initial", filepath.Join(dir, "current"))
+	if _, err := Precompress(ctx, r, "releases/initial", 1); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-time.Hour)
+	for _, f := range []string{"bar.css.gz", "small.js.gz", "logo.svg.gz"} {
+		if err := os.Chtimes(filepath.Join(rel, f), past, past); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mkTree(t, rel, map[string]string{"bar.css": newCSS, "small.js": "x", "logo.svg": noise(3000), "added.css": newCSS})
+	same, _ := os.Stat(filepath.Join(rel, "same.css.gz"))
+
+	n, err := RefreshPrecompressed(ctx, r, 2)
+	if err != nil || n != 3 {
+		t.Fatalf("RefreshPrecompressed = %d, %v; want 3", n, err)
+	}
+	if gunzip(t, filepath.Join(rel, "bar.css.gz")) != newCSS {
+		t.Fatal("the .gz still holds the old asset")
+	}
+	for _, f := range []string{"small.js.gz", "logo.svg.gz", "added.css.gz"} {
+		if _, err := os.Lstat(filepath.Join(rel, f)); err == nil {
+			t.Errorf("%s is there", f)
+		}
+	}
+	if fi, _ := os.Stat(filepath.Join(rel, "same.css.gz")); !os.SameFile(fi, same) {
+		t.Error("a current .gz was written again")
+	}
+	if n, err := RefreshPrecompressed(ctx, r, 2); n != 0 || err != nil {
+		t.Fatalf("a second pass: %d, %v", n, err)
+	}
+}
+
 // The checksum is the tree's, whatever the number of workers, and changes
 // with any file, .gz files written by the deploy included.
 func TestChecksum(t *testing.T) {

@@ -458,6 +458,22 @@ sets its own sender earlier is overridden, which is the point: the relay
 refuses a sender it does not know. The sender's name (`wp_mail_from_name`)
 is left alone. Staging (§2.9) still sends nothing.
 
+### 2.14 Precompressed copies after a core update
+
+A deploy leaves a `.gz` next to core's assets, which nginx's `gzip_static`
+sends without comparing it with the file (ops/release SPEC §4). A core
+update writes over `wp-admin/` and `wp-includes/` in place, so the old
+copies stayed and browsers got the previous version's CSS and JavaScript,
+cached for 30 days (WordPress 7.2 showed every admin bar icon twice). A
+plugin or theme update replaces the whole directory, copies included.
+
+On `upgrader_process_complete` of type `core` (wp-admin, automatic updates
+and wp-cli alike), every regular `.gz` in those two directories older than
+its file is removed at once, so nginx compresses the new file itself; at
+`shutdown`, after `fastcgi_finish_request`, each is written again (level 9,
+0644, renamed into place, only when smaller). A rebuild cut short leaves
+copies missing, never wrong. Links are not followed.
+
 ## 3. The object-cache drop-in
 
 ### 3.1 When it shares
@@ -606,6 +622,7 @@ class `WP_Object_Cache` with public `cache_hits`, `cache_misses` and
   process: the items and the path from the environment, the XML-RPC
   decision, the file editor's capabilities, the asset version, the login
   links and redirects, wp-admin for visitors.
+- `php/tests/precompressed.php`: §2.14 on a real directory tree.
 - Hardening checked by hand on 2026-10-11 with nginx 1.28 (the rendered
   directives of internal/engine SPEC §4.8) in front of
   `wordpress:php8.3-fpm` (WordPress 7.1.3, WooCommerce 11.2.1, then also

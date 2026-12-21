@@ -22,6 +22,11 @@ func (o *Ops) Apply(ctx context.Context, p rpc.SiteRef) (rpc.ApplyResult, error)
 	if err := o.prepareTree(p.Site); err != nil {
 		return rpc.ApplyResult{}, err
 	}
+	// Before the render, whose nginx reload drops the descriptors
+	// open_file_cache keeps of the old ones.
+	if !p.ReloadOnlyIfChanged {
+		o.refreshPrecompressed(ctx, p.Site)
+	}
 	// The render reports the connector of a WordPress site among its files.
 	files, err := o.render(ctx, p.Site, p.ReloadOnlyIfChanged)
 	if err != nil {
@@ -61,4 +66,21 @@ func (o *Ops) prepareTree(s state.Site) error {
 		return fmt.Errorf("refresh the cache connector: %w", err)
 	}
 	return nil
+}
+
+// refreshPrecompressed rebuilds the live release's stale .gz files
+// (ops/release SPEC §4). A failure must not stop an apply: it is logged.
+func (o *Ops) refreshPrecompressed(ctx context.Context, s state.Site) {
+	r, err := o.Open(s)
+	if err != nil {
+		o.log().Warn("precompressed assets not refreshed", "site", s.Domain, "err", err)
+		return
+	}
+	defer r.Close()
+	n, err := release.RefreshPrecompressed(ctx, r, 0)
+	if err != nil {
+		o.log().Warn("precompressed assets not refreshed", "site", s.Domain, "err", err)
+	} else if n > 0 {
+		o.log().Info("stale precompressed assets refreshed", "site", s.Domain, "files", n)
+	}
 }

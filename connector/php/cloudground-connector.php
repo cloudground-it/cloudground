@@ -2,7 +2,7 @@
 /**
  * Plugin Name: CloudGround Connector
  * Description: Purges exactly the cached pages a change affects, signs the panel in, reports the object cache, and adds two-factor sign-in and hardening when the panel turns them on. Managed by CloudGround.
- * Version: 2.3.0
+ * Version: 2.3.1
  * Requires at least: 6.6
  * Requires PHP: 8.2
  * Author: CloudGround
@@ -1567,6 +1567,88 @@ final class TwoFactor
 }
 
 /**
+ * The .gz copies a deploy leaves next to core's assets (SPEC 2.14). nginx's
+ * gzip_static sends them without comparing them with the file, and a core
+ * update writes over the files in place: the old copies would go on being
+ * served, to browsers that keep them for a month. They go as soon as the
+ * update ends (nginx then compresses the new file itself) and are written
+ * again once the response is out.
+ */
+final class Precompressed
+{
+    /** Core's own directories; an updated plugin or theme replaces its whole directory, copies included. */
+    private const DIRS = ['wp-admin', 'wp-includes'];
+
+    /** Files whose copy went. @var list<string> */
+    private static array $files = [];
+
+    public static function updated($upgrader, $extra = []): void
+    {
+        if (!is_array($extra) || ($extra['type'] ?? '') !== 'core') {
+            return;
+        }
+        $armed = self::$files !== [];
+        // The release itself, not "current": a promote must not redirect the rebuild.
+        array_push(self::$files, ...self::drop((string) realpath(ABSPATH)));
+        if (!$armed && self::$files !== []) {
+            add_action('shutdown', [self::class, 'rebuild'], PHP_INT_MAX);
+        }
+    }
+
+    /** Removes the copies older than their file; the files they were of. @return list<string> */
+    public static function drop(string $root): array
+    {
+        $files = [];
+        clearstatcache();
+        foreach (self::DIRS as $dir) {
+            if ($root === '' || !is_dir("$root/$dir")) {
+                continue;
+            }
+            $tree = new \RecursiveIteratorIterator(
+                new \RecursiveDirectoryIterator("$root/$dir", \FilesystemIterator::SKIP_DOTS),
+                \RecursiveIteratorIterator::LEAVES_ONLY,
+                \RecursiveIteratorIterator::CATCH_GET_CHILD
+            );
+            foreach ($tree as $gz) {
+                if ($gz->getExtension() !== 'gz' || $gz->isLink() || !$gz->isFile()) {
+                    continue;
+                }
+                $file = substr($gz->getPathname(), 0, -3);
+                if (is_file($file) && $gz->getMTime() < filemtime($file) && @unlink($gz->getPathname())) {
+                    $files[] = $file;
+                }
+            }
+        }
+        return $files;
+    }
+
+    /** Writes the copies again. One that is missing costs only compression per request. */
+    public static function rebuild(): void
+    {
+        $files = self::$files;
+        self::$files = [];
+        if (!function_exists('gzencode')) {
+            return;
+        }
+        if (function_exists('fastcgi_finish_request')) {
+            fastcgi_finish_request();
+        }
+        foreach ($files as $file) {
+            $data = @file_get_contents($file);
+            $gz = $data === false ? false : gzencode($data, 9);
+            if ($gz === false || strlen($gz) >= strlen($data)) {
+                continue;
+            }
+            // Renamed into place: nginx never sees half a copy.
+            $tmp = dirname($file) . '/.cg-tmp-' . bin2hex(random_bytes(8));
+            if (@file_put_contents($tmp, $gz) !== strlen($gz) || !@chmod($tmp, 0644) || !@rename($tmp, "$file.gz")) {
+                @unlink($tmp);
+            }
+        }
+    }
+}
+
+/**
  * WordPress hardening the panel turns on per site (SPEC 2.12), item by
  * item, through the PHP master's environment: CLOUDGROUND_HARDENING lists
  * the items ("xmlrpc", "file_edit", "version"), CLOUDGROUND_LOGIN_PATH
@@ -1761,6 +1843,7 @@ add_action('application_password_failed_authentication', [AuthFailure::class, 'f
 Events::register();
 TwoFactor::register();
 Hardening::register();
+add_action('upgrader_process_complete', [Precompressed::class, 'updated'], 10, 2);
 add_filter('wp_mail_from', [Mail::class, 'from'], 1000);
 
 if (defined('CLOUDGROUND_DISABLE_CART_FRAGMENTS') && \CLOUDGROUND_DISABLE_CART_FRAGMENTS) {

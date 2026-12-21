@@ -302,7 +302,11 @@ Under `LockLiveSite`:
    one (a panel upgrade brings connector fixes to existing sites); the
    render reports it as a managed file, once. No `mu-plugins` directory means
    it is not a release the panel built, and nothing is written.
-3. Render (§4) with `ReloadOnlyIfChanged` as asked. R-0.7: the panel
+3. Unless `ReloadOnlyIfChanged`: the live release's `.gz` files older than
+   their source are rebuilt (`release.RefreshPrecompressed`, ops/release SPEC
+   §4), so a panel upgrade repairs the sites it already has; the render's
+   nginx reload then drops the old descriptors. A failure is only logged.
+4. Render (§4) with `ReloadOnlyIfChanged` as asked. R-0.7: the panel
    re-applies every PHP site when the number of sites changes; a master whose
    pool, unit and drop-in come out the same keeps running untouched, and
    nginx is not reloaded when no nginx file changed.
