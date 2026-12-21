@@ -4,8 +4,10 @@ package e2e
 
 import (
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -122,6 +124,26 @@ func (f *feat) releases(t *testing.T) {
 	h.assert(t, "R-3.2: gzip_static serves the precompressed stylesheet",
 		err == nil && strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") && bytes.Equal(r.Body, gz),
 		"R-3.2: %s %s: Content-Encoding %q, %d bytes, .gz is %d bytes", r.CodeStr(), asset, r.Header.Get("Content-Encoding"), len(r.Body), len(gz))
+
+	// A core update writes over the assets in place, and gzip_static does not
+	// compare a .gz with its file: browsers went on getting the previous
+	// version's admin styles. The update is a real one, to an older version.
+	bar := newest + "/wp-includes/css/admin-bar.min.css"
+	version := h.wp(f.fsu, newest, "core", "version").Trim()
+	was, _ := os.ReadFile(bar)
+	up := h.wp(f.fsu, newest, "core", "update", "--version=7.1", "--force")
+	now, err := os.ReadFile(bar)
+	h.assert(t, "a core update changes the admin bar's stylesheet (control)", err == nil && !bytes.Equal(was, now), "from %s: %s", version, up)
+	r = h.get(f.fs, "/wp-includes/css/admin-bar.min.css", "Accept-Encoding", "gzip")
+	var plain []byte
+	if zr, err := gzip.NewReader(bytes.NewReader(r.Body)); err == nil {
+		plain, _ = io.ReadAll(zr)
+	}
+	h.assert(t, "after a core update a browser gets the new stylesheet", len(now) > 0 && bytes.Equal(plain, now),
+		"%s: %d bytes once unpacked, the file has %d", r.CodeStr(), len(plain), len(now))
+	h.assert(t, "a core update leaves the stylesheet precompressed", exists(bar+".gz"), "%s.gz is missing", bar)
+	h.wp(f.fsu, newest, "core", "update", "--version="+version, "--force")
+	h.check(t, "WordPress is back at its version", h.wp(f.fsu, newest, "core", "version").Trim(), version)
 
 	// Promotion keeps five releases older than the live one.
 	ents, _ := os.ReadDir(root + "/releases")

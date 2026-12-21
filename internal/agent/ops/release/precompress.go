@@ -45,6 +45,48 @@ func Precompress(ctx context.Context, r *sitefs.Root, rel string, workers int) (
 	return res.compressed, err
 }
 
+// RefreshPrecompressed brings the live release's .gz files up to date with
+// files changed in place since the deploy (SPEC §4) and returns how many
+// were stale. It writes no new ones: what a site adds to its release is not
+// the panel's to compress. A site with no release has none.
+func RefreshPrecompressed(ctx context.Context, r *sitefs.Root, workers int) (int, error) {
+	rel, err := Live(r)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	byRel := map[string]*file{}
+	err = r.Walk(rel, func(p string, fi fs.FileInfo) error {
+		if fi.Mode().IsRegular() {
+			byRel[p] = &file{rel: p, size: fi.Size(), mtime: fi.ModTime()}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	var jobs []*file
+	for p, f := range byRel {
+		gz, ok := byRel[p+".gz"]
+		if !ok || !compressible[strings.ToLower(path.Ext(p))] || !gz.mtime.Before(f.mtime) {
+			continue
+		}
+		n++
+		if f.size < minGzip || f.size > maxGzip {
+			if err := r.Remove(gz.rel); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return 0, err
+			}
+			continue
+		}
+		f.gzip, f.stale = true, true
+		jobs = append(jobs, f)
+	}
+	return n, parallel(ctx, jobs, workers, func(w *worker, f *file) error { return w.do(r, f, false) })
+}
+
 // file is one regular file or symlink of the tree being scanned.
 type file struct {
 	rel     string

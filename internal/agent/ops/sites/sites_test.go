@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/cloudground-it/cloudground/connector"
 	"github.com/cloudground-it/cloudground/internal/agent/host"
@@ -470,6 +471,29 @@ func TestApplyRefreshesTheConnector(t *testing.T) {
 	}
 	if found != 1 {
 		t.Fatalf("the connector is reported %d times", found)
+	}
+}
+
+// A panel upgrade applies every site, and with it repairs the .gz files a
+// WordPress update left behind; a resize of the pools leaves them.
+func TestApplyRefreshesStalePrecompressed(t *testing.T) {
+	e := newEnv(t)
+	s := e.site(15, "blog.example.com", state.SiteWordPress)
+	e.create(t, s)
+	css := filepath.Join(s.RootPath, "current", "app.css")
+	past := time.Now().Add(-time.Hour)
+	if err := errors.Join(os.WriteFile(css, []byte(strings.Repeat("a{color:red}\n", 200)), 0o644),
+		os.WriteFile(css+".gz", []byte("stale"), 0o644), os.Chtimes(css+".gz", past, past)); err != nil {
+		t.Fatal(err)
+	}
+	for _, onlyIfChanged := range []bool{true, false} {
+		if _, err := e.Apply(context.Background(), rpc.SiteRef{Site: s, ReloadOnlyIfChanged: onlyIfChanged}); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := os.ReadFile(css + ".gz")
+		if stale := string(b) == "stale"; stale != onlyIfChanged {
+			t.Fatalf("ReloadOnlyIfChanged %v: stale .gz kept = %v", onlyIfChanged, stale)
+		}
 	}
 }
 

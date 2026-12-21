@@ -7,6 +7,18 @@ nothing else.
 Entries say what a person running the panel will notice. The reasons and the measurements are in
 the commits.
 
+## v1.1.3
+
+- **after a WordPress update, browsers get the new version's styles and scripts**: the server
+  went on sending the compressed copies made when the site was created or deployed, so wp-admin
+  could mix two versions. With WordPress 7.2 the icons of the admin bar showed twice. The copies
+  now follow every core update, from wp-admin, automatic or from the panel.
+- **built with Go 1.26.12**, for four security fixes in Go's `net/http` (GO-2026-7037,
+  GO-2026-7049, GO-2026-7051, GO-2026-7052).
+
+**Sites already updated** are repaired by themselves within minutes of this update. A browser that
+kept the old files may need one forced reload (Ctrl+Shift+R, or Cmd+Shift+R on a Mac).
+
 ## v1.1.2
 
 - **SFTP and the SSH shell of a staging copy work when you turn them on**: a copy showed them on,

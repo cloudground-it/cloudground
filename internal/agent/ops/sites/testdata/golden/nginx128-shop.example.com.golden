@@ -3,7 +3,7 @@
 /ROOT/nginx/conf.d/cloudground-global.conf
 /ROOT/nginx/sites-enabled/shop.example.com.conf
 /ROOT/php-masters/cg-site-5.conf
-/ROOT/srv/shop.example.com/current/wp-content/mu-plugins/cloudground-connector.php b30fc700d75f6057b587e7b9419497d4fc4c3716e1e093da6a719cbba478bcee
+/ROOT/srv/shop.example.com/current/wp-content/mu-plugins/cloudground-connector.php 65687675e361ffb50fced635bddeb9f95203894c2bb9687605890b71ee730243
 /ROOT/systemd/cg-site-5.slice
 /ROOT/systemd/cloudground-php-cg-site-5.service
 ## /ROOT/nginx/conf.d/cloudground-cache-5.conf -rw-r--r--

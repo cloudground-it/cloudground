@@ -132,6 +132,12 @@ compression). Kept only when smaller than the source.
   a single walk; each file is read once for both its digest and its gzip.
 - `Precompress` does the same for provisioning's fresh tree, which is the
   site user's and reachable: every open is `O_NOFOLLOW` through `sitefs`.
+- `RefreshPrecompressed` does it for the live release, whose files change in
+  place after the deploy (a WordPress core update, SFTP): each `.gz` older
+  than its source is rebuilt, or removed when the source no longer
+  compresses or is outside the sizes above. It adds none. `ApplySiteConfig`
+  runs it (ops/sites SPEC §7); after a core update the connector does its
+  own (connector/SPEC.md §2.14).
 
 ## 5. Checksum
 
