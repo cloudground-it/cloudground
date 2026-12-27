@@ -121,7 +121,8 @@
       "uptime": "Disponibilidad",
       "usage": "Recursos",
       "vulnerability": "Vulnerabilidad",
-      "malware": "Malware"
+      "malware": "Malware",
+      "reboot": "Reinicio"
     },
     "more": "y {n} más en el panel de alertas (campana, arriba a la derecha)",
     "dismiss": "Archivar",
@@ -277,7 +278,20 @@
     "stuckHint": "Sigue respondiendo dos minutos después de la petición. Por SSH, «journalctl -u cloudground-reboot» dice por qué.",
     "slow": "El servidor no responde",
     "slowHint": "Han pasado cinco minutos desde el reinicio. La consola de tu proveedor muestra qué está haciendo el servidor. Esta página sigue esperando.",
-    "close": "Cerrar"
+    "close": "Cerrar",
+    "now": "Reiniciar ahora",
+    "planLabel": "Reiniciar a una hora elegida",
+    "planHelp": "En tu zona horaria. Si a esa hora hay una tarea en curso, el reinicio la espera hasta una hora.",
+    "plan": "Programar",
+    "planTitle": "¿Reiniciar el servidor el {when}?",
+    "planConfirm": "Los sitios y este panel no responden mientras se reinicia. Puedes cancelarlo hasta entonces.",
+    "planDone": "Reinicio programado",
+    "plannedFor": "El servidor se reinicia el {when}",
+    "plannedBy": "Programado por {who}.",
+    "waitingFor": "En espera: {what}.",
+    "cancel": "Cancelar el reinicio",
+    "cancelled": "Reinicio cancelado",
+    "open": "Ver el reinicio"
   },
   "mail": {
     "title": "Correo",

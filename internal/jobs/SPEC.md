@@ -105,6 +105,12 @@ Returning `ErrRequeue` puts the job back in the queue (§3.6).
    changed in between it returns `ErrRequeue` and is queued again under
    the new key. It never runs restic against a repository it does not
    hold the lock of.
+7. **A planned reboot that waits** (`HoldBackground`, internal/api/SPEC.md
+   §7.7): the scheduler's jobs of a kind that holds off a reboot (§11) stay
+   queued, reserving nothing, until it has happened or is given up; a
+   person's jobs start as ever. A night's backups would otherwise follow one
+   another and keep the reboot planned for that night waiting for its whole
+   hour.
 
 ## 4. Enqueue and deduplication
 
@@ -284,6 +290,7 @@ Locks as in §3. "Resumable" = has `Run`; "rerun" = `Rerun`.
 | `backup.sweep` | — | — | rerun | quiet | enqueues the due `backup.scheduled` jobs |
 | `retention.sweep` | — | — | rerun | quiet | enqueues the due `backup.retention` jobs |
 | `security.sweep` | — | — | rerun | quiet | enqueues the due `wp.vulncheck` and `site.malwarescan` jobs (internal/api/SPEC.md §11.6, §11.7) |
+| `reboot.sweep` | — | — | rerun | quiet | reboots the server when a planned reboot's time has come, or waits, or gives it up (internal/api/SPEC.md §7.7) |
 | `devmode.sweep` | — | — | rerun | quiet | ends the development mode of the sites whose time has passed (internal/api/SPEC.md §3.15) |
 | `wp.update.sweep` | — | — | rerun | quiet | enqueues the due `wp.update.scheduled` jobs (internal/api/SPEC.md §6.2.3) |
 | `site.malwarescan` | site | `security:malwarescan` | rerun | | background when the sweep queues it; payload `{site_id}`; dedup `site.malwarescan:<site>`; one at a time on the server; updates the signatures (at most daily), scans the site's tree in its sandbox, changes nothing on it |
@@ -321,6 +328,7 @@ Recurring work is a schedule that enqueues a job:
 | `security.sweep` | 5 min | memory (each site's `vulncheck:site:<id>`: daily; `malwarescan:site:<id>`: weekly, at the site's own hour) | yes |
 | `devmode.sweep` | 1 min | memory | yes |
 | `functions.sweep` | 1 min | memory (each function's minute) | no |
+| `reboot.sweep` | 1 min | memory (the planned reboot's time) | no: a maintenance run asked for by hand must not reboot the server |
 | `wpcleanup.sweep` | 5 min | memory (each site's `wpcleanup:site:<id>`: weekly, at the site's own slot) | yes |
 | `wp.update.sweep` | 5 min | memory (each site's `wp.update.site.<id>`: daily or weekly, at the site's hour) | yes |
 | `traffic.collect` | 5 min | memory | yes |

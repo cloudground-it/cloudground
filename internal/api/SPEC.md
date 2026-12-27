@@ -2985,6 +2985,44 @@ restarted, and `GET /api/services` says what is running again.
 - Audit `server.reboot`, unless the agent refused. It is written after the
   agent's answer and before this one: the shutdown waits for the requests in
   flight (the API's drain).
+- It takes the place of a planned one (§7.7), which is removed.
+
+### 7.7 Planned reboot (#253, `planned_reboot.go`)
+
+One reboot at a time can be planned for later. A person always chooses it:
+an update never plans one.
+
+| Route (policy) | Does |
+| --- | --- |
+| `GET /api/system/reboot` (`global`) | `{planned}`: null (also once it has been asked for), or `{at, by, waiting_for}`; `waiting_for`, once its time has come and something holds it off, is the task's name in the reader's language or the agent's reason, both in the reader's language |
+| `PUT /api/system/reboot/plan` (`admin`, sessions only) `{at}` | plans it, in place of the one there was; `at` (RFC 3339) in the past or more than 30 days ahead → 400; 200 as `GET`; audit `server.reboot.plan` (the time, UTC) |
+| `DELETE /api/system/reboot/plan` (`admin`, sessions only) | cancels it, waiting or not; 204, also when there was none; audit `server.reboot.cancel` when there was |
+
+`reboot.sweep` (every minute; not part of a maintenance run asked for by
+hand) looks at the plan (`planned_reboot`, internal/state SPEC):
+
+1. `planned`, its time not come: nothing.
+2. `planned`, first seen more than **10 minutes** after its time: the panel
+   was not running then. **Skipped** (`missed`); a reboot is not made up for
+   at an hour nobody chose.
+3. A running job holds it off (§7.6), or the agent refuses or does not
+   answer: `waiting`, and the scheduler's jobs that would hold it off too
+   stay queued meanwhile (`HoldBackground`, jobs SPEC §3.7). Looked at again
+   every minute; more than **an hour** after its time, **skipped** (`task`,
+   `agent`).
+4. Otherwise the plan becomes `asked`, with the boot ID that is about to
+   end, **before** the agent is asked: the panel that the reboot starts
+   finds it done, not due, so it can never reboot in a loop. Then `Reboot`,
+   and audit `server.reboot` by whoever planned it. An error other than a
+   refusal is **skipped** (`failed`); an answer lost on the way is not one.
+5. `asked`: another boot ID and the plan is removed; the same one 10 minutes
+   later, **skipped** (`running`).
+
+Every change of state applies only to the plan as the sweep read it, so a
+cancel or a new plan made meanwhile wins. A skipped plan is no longer
+planned: it is the `reboot` alert (§11.1) until another is planned or the
+server is rebooted from the panel, for 7 days at most. Audit
+`server.reboot.skip` with the reason.
 
 ## 8. Connector purge (R-4.3)
 
@@ -3165,6 +3203,7 @@ lasts (across days, across a changing detail line), new when it changes.
 | `usage` | `usage.disk:site:<id>` | the threshold | warning | `the site uses <n> MB of disk, over its threshold of <t> MB` | the site's last measured disk use is at or over `disk_mb` |
 | `vulnerability` | `vulnerability:site:<id>` | a hash of the findings (component, slug, version, id) | error when one finding is `high` or `critical`, else warning | `<n> known vulnerabilities in WordPress, its plugins or themes: <up to three "slug version", then …>` | an active WordPress site whose last complete check (§11.6) found something; `at` is that check |
 | `malware` | `malware:site:<id>` | a hash of the open findings (path and signature) | error | `<n> files with known malware: <up to three paths, then …>` | an active site with open malware findings (§11.7); `at` is when they were last seen |
+| `reboot` | `reboot` | the planned time | warning; error when it was asked for and did not happen | `the reboot planned for <time> was skipped: …`, `… failed: …`, or `… was asked for, but the server did not restart` (the time in the server's zone) | a planned reboot was skipped in the last 7 days (§7.7); `at` is its time |
 | `functions` | `functions.migrate` | the stored error | error | `<error>` (`some v0.8.x functions could not be moved: …`) | `panel_settings.functions_migration` is `failed: …` (§17.8) |
 | `drift` | `drift` | the newest open event's id | warning | `<n> managed file(s) changed outside the panel` | open drift events |
 | `deploy` | `deploy:<deployment id>` | the deployment's note | warning | `deploy.drift: the site serves a release the panel had not recorded as live (release <r>, recorded <live or none>)`; `release <r> is live without its post-promotion verification (it was canceled)`; `release <r> regressed after its promotion and could not be rolled back automatically` | a deployment with a note (§4.5); the note's code picks the message |

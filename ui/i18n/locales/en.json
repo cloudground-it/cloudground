@@ -121,7 +121,8 @@
       "uptime": "Uptime",
       "usage": "Resources",
       "vulnerability": "Vulnerability",
-      "malware": "Malware"
+      "malware": "Malware",
+      "reboot": "Reboot"
     },
     "more": "and {n} more in the Alerts panel (bell, top right)",
     "dismiss": "Dismiss",
@@ -277,7 +278,20 @@
     "stuckHint": "It still answers, two minutes after the request. Over SSH, “journalctl -u cloudground-reboot” says why.",
     "slow": "The server does not answer",
     "slowHint": "Five minutes have passed since the reboot. Your provider’s console shows what the server is doing. This page goes on waiting.",
-    "close": "Close"
+    "close": "Close",
+    "now": "Reboot now",
+    "planLabel": "Reboot at a set time",
+    "planHelp": "In your time zone. A task that is running then is waited for, for up to an hour.",
+    "plan": "Schedule",
+    "planTitle": "Reboot the server on {when}?",
+    "planConfirm": "Every site and this panel are down while it restarts. You can cancel it until then.",
+    "planDone": "Reboot scheduled",
+    "plannedFor": "The server reboots on {when}",
+    "plannedBy": "Scheduled by {who}.",
+    "waitingFor": "On hold: {what}.",
+    "cancel": "Cancel the reboot",
+    "cancelled": "Reboot cancelled",
+    "open": "Open the reboot"
   },
   "mail": {
     "title": "Mail",

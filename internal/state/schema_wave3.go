@@ -350,3 +350,17 @@ var stepMCP = schemaStep{version: 32, stmts: []string{
 	)`,
 	`CREATE INDEX idx_mcp_actions_user ON mcp_actions (user_id)`,
 }}
+
+// stepPlannedReboot adds the reboot of the server planned for later (#253,
+// api SPEC §7.7): at most one row.
+var stepPlannedReboot = schemaStep{version: 36, stmts: []string{
+	`CREATE TABLE planned_reboot (
+		id         INTEGER PRIMARY KEY CHECK (id = 1),
+		at         TEXT NOT NULL,
+		planned_by TEXT NOT NULL,
+		state      TEXT NOT NULL CHECK (state IN ('planned', 'waiting', 'asked', 'skipped')),
+		reason     TEXT NOT NULL DEFAULT '',
+		detail     TEXT NOT NULL DEFAULT '',
+		changed_at TEXT NOT NULL
+	)`,
+}}

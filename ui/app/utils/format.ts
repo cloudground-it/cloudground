@@ -69,6 +69,14 @@ export function fmtDateTime(iso?: string, locale?: string): string {
   return d.toLocaleString(tag(locale), { dateStyle: 'medium', timeStyle: 'short' })
 }
 
+/** A moment to be there for: "lun 28 dic, 03:00". */
+export function fmtMoment(iso?: string, locale?: string): string {
+  if (!iso) return '—'
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleString(tag(locale), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+}
+
 /** Relative time ("3 min fa" / "3 min ago" / "vor 3 Min.") using Intl. */
 export function fmtAgo(iso?: string, locale?: string): string {
   if (!iso) return '—'

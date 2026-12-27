@@ -51,9 +51,6 @@ func (s *Server) handleReboot(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	res, err := agentrpc.Call(r.Context(), s.Agent, agentrpc.Reboot, agentrpc.None{})
-	// There is time for the audit row: the shutdown waits for the requests
-	// in flight, this one among them. An answer lost on the way is recorded
-	// too, since the server may be on its way down.
 	if e := agentrpc.AsError(err); e != nil && e.Code == agentrpc.CodeConflict {
 		msg := e.Message
 		if words, ok := localized(readerLanguage(r, c), e.Key, nil); ok {
@@ -62,6 +59,24 @@ func (s *Server) handleReboot(w http.ResponseWriter, r *http.Request, c *call) {
 		respondErr(w, http.StatusConflict, msg)
 		return
 	}
-	s.audit(c.Actor(), "server.reboot", "server", "")
+	if rebootTaken(err) {
+		// There is time for this: the shutdown waits for the requests in
+		// flight, this one among them. This reboot takes the place of the
+		// one planned for later (§7.7).
+		s.audit(c.Actor(), "server.reboot", "server", "")
+		_, cerr := s.Store.ClearPlannedReboot()
+		s.logIfErr(cerr, "ClearPlannedReboot")
+		s.Jobs.HoldBackground(false)
+	}
 	answer(w, http.StatusAccepted, res, err)
+}
+
+// rebootTaken reports whether the server may be on its way down after the
+// agent was asked: it said so, or its answer was lost, perhaps to the reboot.
+func rebootTaken(err error) bool {
+	switch agentrpc.CodeOf(err) {
+	case agentrpc.CodeUnavailable, agentrpc.CodeTimeout, agentrpc.CodeCanceled:
+		return true
+	}
+	return err == nil
 }

@@ -20,8 +20,9 @@ const (
 
 // serverReboot (#252): the panel tells which boot this is, and refuses a
 // reboot while dpkg's lock is held (by this test, as apt takes it) and to an
-// API token. The reboot itself would end this run: scripts/e2e-reboot.sh
-// does it from another machine.
+// API token. #253: one can be planned, is replaced by another and is
+// cancelled. The reboot itself would end this run: scripts/e2e-reboot.sh
+// does both, now and planned, from another machine.
 func (h *harness) serverReboot(t *testing.T) {
 	boot, err := os.ReadFile(bootIDFile)
 	if err != nil {
@@ -62,6 +63,28 @@ func (h *harness) serverReboot(t *testing.T) {
 	h.assert(t, "#252: no reboot while packages are being installed", c == 409 && !strings.Contains(string(b), "task_id"), "#252: HTTP %d %s", c, head(b, 200))
 	h.check(t, "#252: the refused reboot started nothing", h.run("systemctl", "is-active", "cloudground-reboot").Trim(), "inactive")
 	h.check(t, "#252: the refused reboot is not in the audit log", fmt.Sprint(reboots()), fmt.Sprint(audited))
+
+	// Far enough ahead that nothing here can let it come due.
+	h.undo("cancel the planned reboot", func() { h.api.del("/api/system/reboot/plan") })
+	var planned struct {
+		Planned *struct {
+			At time.Time `json:"at"`
+		} `json:"planned"`
+	}
+	for _, days := range []int{10, 20} {
+		at := time.Now().Add(time.Duration(days) * 24 * time.Hour).UTC().Truncate(time.Second)
+		c, _ = h.api.put("/api/system/reboot/plan", map[string]any{"at": at})
+		_, b = h.api.get("/api/system/reboot")
+		planned.Planned = nil
+		_ = json.Unmarshal(b, &planned)
+		h.assert(t, fmt.Sprintf("#253: a reboot planned in %d days is the one planned", days),
+			c == 200 && planned.Planned != nil && planned.Planned.At.Equal(at), "#253: HTTP %d %s", c, head(b, 200))
+	}
+	c, _ = h.api.put("/api/system/reboot/plan", map[string]any{"at": time.Now().Add(-time.Hour)})
+	h.check(t, "#253: a reboot cannot be planned for the past", fmt.Sprint(c), "400")
+	c, _ = h.api.del("/api/system/reboot/plan")
+	_, b = h.api.get("/api/system/reboot")
+	h.check(t, "#253: a cancelled reboot is no longer planned", fmt.Sprintf("%d %s", c, strings.TrimSpace(string(b))), `204 {"planned":null}`)
 
 	c, b = h.api.post("/api/tokens", map[string]any{"name": fmt.Sprintf("e2e-reboot-%d", h.pid), "expires_in_days": 1})
 	var created struct {
