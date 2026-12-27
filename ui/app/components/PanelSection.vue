@@ -3,8 +3,10 @@
  * One section of a page: a panel (UPageCard, outline) framed by a 1px rule,
  * with a ruled header strip — the title, one line about it, the section's
  * own actions on the right — and its content below. `flush` lets a table
- * or a list run edge to edge under the strip. The one layout every page
- * uses for a group of related things (DESIGN.md, .panel).
+ * or a list run edge to edge under the strip. A section with nothing but a
+ * footer (one button) has no content block, and the strip's rule is the only
+ * one between the two. The one layout every page uses for a group of related
+ * things (DESIGN.md, .panel).
  */
 const props = defineProps<{ title?: string, description?: string, flush?: boolean, icon?: string, label?: string }>()
 // `toolbar` replaces the header row (a list's filters); `label` names a
@@ -44,14 +46,11 @@ const hasHeader = computed(() => !!(props.title || slots.title || props.descript
         </div>
       </div>
     </template>
-    <div v-if="flush" class="min-w-0">
-      <slot />
-    </div>
-    <div v-else class="flex min-w-0 flex-col gap-4 p-4 sm:p-5">
+    <div v-if="slots.default" :class="flush ? 'min-w-0' : 'flex min-w-0 flex-col gap-4 p-4 sm:p-5'">
       <slot />
     </div>
     <!-- After the content (UPageCard's own footer comes before it). -->
-    <div v-if="slots.footer" class="flex flex-wrap items-center gap-2 border-t border-default px-4 py-3 sm:px-5">
+    <div v-if="slots.footer" class="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-5" :class="{ 'border-t border-default': slots.default }">
       <slot name="footer" />
     </div>
   </UPageCard>
