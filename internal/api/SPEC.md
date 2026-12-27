@@ -1264,9 +1264,11 @@ repository: the agent keeps, and tests, what it replaces.
 **Put back**: the release from before is live again (as §4.4's rollback: this one
 is `rolled_back` and regressed), then `UndoStagingMerge` with `checked` and no
 release, then `SettleStagingMerge` `undone`. The merge is `failed`, with the reason
-(`error`, in the reader's language when it has a key) and `restored`. When production
-cannot be put back `restored` is false, what was replaced is kept, and the merge can
-be undone: that is the way out.
+(`error`, in the reader's language when it has a key) and `restored`. It is tried again
+after 3, 10 and 30 seconds (an agent that went down with the step is back by then), and
+even when the record cannot be written. When production cannot be put back `restored`
+is false, what was replaced is kept, the reconcile looks at which release is live, and
+the merge can be undone: that is the way out.
 
 **A restart** resumes at the recorded step: `measure` and `save` start over (with a
 new release number), the others are repeated, which the agent allows; a merge that
@@ -1274,7 +1276,8 @@ was being put back goes on with that (its `error` is already there). A release t
 merge is at work on is left alone by `deploy.reconcile` (§4.6). A job that will
 not run again (canceled in the queue, or three times interrupted) settles the
 merge without the agent: `failed`, and not `restored` when it had got past
-`save`.
+`save`. A merge or an undo at work that no job is at work on (its record could not be
+written as the job ended) is settled the same way, at start and by `staging.sweep`.
 
 **Forced**: `POST …/merges/{merge}/force` (manage) asks for a `blocked` merge again (409
 for any other), as a new merge with the same plan that goes on whatever the
@@ -1290,11 +1293,15 @@ merge that changes a page's status would be put back.
 
 `POST …/merges/{merge}/undo` (manage). `undo` says whether it can be: `yes`; `newer`, a later
 merge went into production; `expired`, what it replaced is gone; `no`, it is not in
-production. 409 but for `yes`. Job `staging.undo`: the agent's `UndoStagingMerge` with a
-new release number when the merge had code, that release promoted, `SettleStagingMerge`
-`undone`. The agent refuses when production changed since what was merged: the merge is
-`done` as before, with that as its `error`. Run again after a restart; undoing twice
-finishes what the first began.
+production. 409 but for `yes`. Job `staging.undo`: the merge's own release settled from
+what production serves, if the merge ended without knowing; the agent's
+`UndoStagingMerge` with a new release number when the merge had code; that release
+promoted; `SettleStagingMerge` `undone`. The undo's release is recorded apart from the
+merge's (`undo_deployment_id`): taken for each other, an undo would make the merge's
+code live. The agent refuses when production changed since what was merged, however
+many undos failed before: the merge is `done` as before, with that as its `error`. A
+restart resumes at the promotion when the undo's release was built, and only writes the
+end when all was back; undoing twice finishes what the first began.
 
 What a merge replaced is kept until the next merge into the same production site,
 the copy's end, or 14 days (`staging.sweep`, every six hours): it is a second copy

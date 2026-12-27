@@ -32,6 +32,9 @@ type mergeBench struct {
 }
 
 func newMergeBench(t *testing.T) *mergeBench {
+	waits := putBackWaits
+	putBackWaits = []time.Duration{0}
+	t.Cleanup(func() { putBackWaits = waits })
 	s, agent, ts := testServer(t)
 	b := &mergeBench{t: t, s: s, agent: agent, c: setupAdmin(t, s, ts)}
 	b.prod, b.stg = safePushSites(t, s)
@@ -246,9 +249,160 @@ func TestMergeThatCannotBePutBack(t *testing.T) {
 	if j, m = b.run(fmt.Sprintf("/merges/%d/undo", m.ID), nil); j.Status != state.JobSucceeded || m.Status != state.MergeUndone || !m.Restored {
 		t.Fatalf("undo = %s %q, %+v", j.Status, j.Error, m)
 	}
-	if got := b.steps(); got != "Undo checked=true release=true, PromoteRelease, Settle undone" {
+	if got := b.steps(); got != "Undo checked=false release=true, PromoteRelease, Settle undone" {
 		t.Fatalf("the agent was asked %s", got)
 	}
+}
+
+// The agent went down as it promoted the merge's release: nobody knows
+// which release is live. Undoing builds production's own; it once took the
+// merge's for it, and made that live as "undone".
+func TestUndoOfAMergeThatEndedInTheDark(t *testing.T) {
+	b := newMergeBench(t)
+	down := agentrpc.Wrap(agentrpc.CodeUnavailable, "The agent is not reachable", nil)
+	b.agent.setHook(func(m string) {
+		if m == agentrpc.PromoteRelease.Name() {
+			b.agent.setErr(m, down)
+			b.agent.setErr(agentrpc.CurrentRelease.Name(), down)
+		}
+	})
+	_, m := b.run("/merge", b.everything())
+	if m.Status != state.MergeFailed || m.Restored || m.Undo != undoYes {
+		t.Fatalf("merge = %+v", m)
+	}
+	lost := b.deployments()[0]
+	if lost.Status != state.DeployPromoting {
+		t.Fatalf("its release is %s", lost.Status)
+	}
+	b.agent.setErr(agentrpc.PromoteRelease.Name(), nil)
+	b.agent.setErr(agentrpc.CurrentRelease.Name(), nil)
+	b.live = trackLive(b.agent, lost.ReleaseID)
+	b.steps()
+	if j, m := b.run(fmt.Sprintf("/merges/%d/undo", m.ID), nil); j.Status != state.JobSucceeded || m.Status != state.MergeUndone {
+		t.Fatalf("undo = %s %q, %+v", j.Status, j.Error, m)
+	}
+	if got := b.steps(); got != "Undo checked=false release=true, PromoteRelease, Settle undone" {
+		t.Fatalf("the agent was asked %s", got)
+	}
+	if live := b.live.live(); live == lost.ReleaseID || live != b.deployments()[0].ReleaseID {
+		t.Fatalf("production serves %s, the merge's release is %s", live, lost.ReleaseID)
+	}
+	if got := status(t, b.s, lost.ID); got != state.DeploySuperseded {
+		t.Fatalf("the merge's release is %s", got)
+	}
+}
+
+// An agent that comes back a moment later still puts production back.
+func TestPuttingBackIsTriedAgain(t *testing.T) {
+	b := newMergeBench(t)
+	b.agent.setErr(agentrpc.ApplyMerge.Name(), agentrpc.Conflict("no space left"))
+	b.agent.setErr(agentrpc.UndoMerge.Name(), agentrpc.Wrap(agentrpc.CodeUnavailable, "The agent is not reachable", nil))
+	tries := 0
+	b.agent.setHook(func(m string) {
+		if m == agentrpc.UndoMerge.Name() {
+			if tries++; tries == 2 {
+				b.agent.setErr(m, nil)
+			}
+		}
+	})
+	if _, m := b.run("/merge", b.everything()); m.Status != state.MergeFailed || !m.Restored || tries != 2 {
+		t.Fatalf("merge = %+v after %d tries", m, tries)
+	}
+}
+
+// An undo a restart cut short goes on from where it was, down to the last
+// write: with all back and nothing kept any more, it is undone.
+func TestUndoResumes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		code bool
+		d    state.DeploymentStatus
+		gone bool
+		want string
+	}{
+		{"before the release", true, "", false, "Undo checked=false release=true, PromoteRelease, Settle undone"},
+		{"building", true, state.DeployBuilding, false, "Undo checked=false release=true, PromoteRelease, Settle undone"},
+		{"promoting", true, state.DeployPromoting, false, "PromoteRelease, Settle undone"},
+		{"after the promotion", true, state.DeployPromoted, true, "Settle undone"},
+		{"tables alone, all back", false, "", true, "Undo checked=false release=false, Settle undone"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := newMergeBench(t)
+			if tc.gone {
+				b.agent.setErr(agentrpc.UndoMerge.Name(), &agentrpc.Error{Code: agentrpc.CodeNotFound, Key: "staging.mergeGone", Message: "gone"})
+			}
+			plan := state.MergePlan{Tables: []string{"wp_posts"}}
+			made := func(status state.DeploymentStatus, id string) int64 {
+				d, err := b.s.Store.CreateDeployment(state.Deployment{SiteID: b.prod.ID, ReleaseID: id, Status: status})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return d.ID
+			}
+			var merge, undo int64
+			if tc.code {
+				plan.Items = []state.MergeItem{{ID: "plugin:shop", Digest: "d"}}
+				merge = made(state.DeploySuperseded, "20260101-000000-aaaa")
+			}
+			if tc.d != "" {
+				undo = made(tc.d, "20260101-000001-bbbb")
+			}
+			plan.Stages = mergeStages(plan)
+			m, err := b.s.Store.CreateStagingMerge(state.StagingMerge{SiteID: b.prod.ID, CopyID: b.stg.ID, Stage: state.StageVerify, Plan: plan})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := b.s.Store.MutateStagingMerge(m.ID, func(m *state.StagingMerge) error {
+				m.Status, m.Kept, m.DeploymentID, m.UndoDeploymentID = state.MergeUndoing, true, merge, undo
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			mr := &mergeRun{s: b.s, prod: b.prod, stg: b.stg, progress: func(int, string) {}}
+			mr.m, _ = b.s.Store.StagingMerge(m.ID)
+			if err := mr.undo(context.Background(), true); err != nil {
+				t.Fatal(err)
+			}
+			if got := b.steps(); got != tc.want {
+				t.Fatalf("the agent was asked %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+// A merge whose job ended without a word is settled, not left running.
+func TestMergesLeftAtWorkAreSettled(t *testing.T) {
+	b := newMergeBench(t)
+	left := func(stage state.MergeStage, status state.MergeStatus) int64 {
+		m, err := b.s.Store.CreateStagingMerge(state.StagingMerge{SiteID: b.prod.ID, CopyID: b.stg.ID, Stage: stage})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.s.Store.MutateStagingMerge(m.ID, func(m *state.StagingMerge) error { m.Status = status; return nil }); err != nil {
+			t.Fatal(err)
+		}
+		return m.ID
+	}
+	early, half, undoing := left(state.StageMeasure, state.MergeRunning), left(state.StageMedia, state.MergeRunning), left(state.StageVerify, state.MergeUndoing)
+	release := holdLocks(t, b.s, siteLocks(b.prod.ID)...)
+	defer release()
+	atWork := left(state.StageMeasure, state.MergeRunning)
+	if _, err := b.s.Jobs.Enqueue(jobs.Spec{Kind: "staging.merge", SiteID: b.prod.ID, Locks: siteLocks(b.prod.ID),
+		Payload: mergePayload{StagingID: b.stg.ID, MergeID: atWork}}); err != nil {
+		t.Fatal(err)
+	}
+	b.s.settleLeftMerges()
+	for id, want := range map[int64]string{early: "failed true false", half: "failed false true", undoing: "done true false", atWork: "running true false"} {
+		m, err := b.s.Store.StagingMerge(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprintf("%s %v %v", m.Status, m.Restored, m.Kept); got != want {
+			t.Errorf("merge %d is %s, want %s", id, got, want)
+		}
+	}
+	release()
+	waitForTasks(t, b.s)
 }
 
 func TestUndoRefusedByTheAgent(t *testing.T) {

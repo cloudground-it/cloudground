@@ -412,6 +412,8 @@ func (s *Server) schedules() []jobs.Schedule {
 func (s *Server) afterJobRecovery() {
 	// Deployments a restart cut short are settled from what the sites serve.
 	s.queueDeployReconciles()
+	// So are the merges whose job is gone.
+	s.settleLeftMerges()
 	// v0.8.x site functions become standalone ones (SPEC.md §17.8).
 	s.queueFunctionsMigration()
 	pending, err := s.Store.UnverifiedBackups()

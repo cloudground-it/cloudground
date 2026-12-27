@@ -197,7 +197,7 @@ table sqlite_sequence on sqlite_sequence
 table staging_copies on staging_copies
   create table staging_copies(site_id integer primary key references sites(id)on delete cascade,name text not null,synced_at text not null,changes text not null default '')
 table staging_merges on staging_merges
-  create table staging_merges(id integer primary key autoincrement,site_id integer not null references sites(id)on delete cascade,copy_id integer not null references sites(id)on delete cascade,copy_name text not null,actor text not null,status text not null check(status in('running','done','blocked','failed','undoing','undone')),stage text not null default '',plan text not null,media integer not null default 0,deployment_id integer not null default 0,guard text not null default '',error text not null default '',error_key text not null default '',error_args text not null default '',restored integer not null default 1,kept integer not null default 0,created_at text not null,ended_at text not null default '')
+  create table staging_merges(id integer primary key autoincrement,site_id integer not null references sites(id)on delete cascade,copy_id integer not null references sites(id)on delete cascade,copy_name text not null,actor text not null,status text not null check(status in('running','done','blocked','failed','undoing','undone')),stage text not null default '',plan text not null,media integer not null default 0,deployment_id integer not null default 0,undo_deployment_id integer not null default 0,guard text not null default '',error text not null default '',error_key text not null default '',error_args text not null default '',restored integer not null default 1,kept integer not null default 0,created_at text not null,ended_at text not null default '')
 table user_passkeys on user_passkeys
   create table user_passkeys(id integer primary key autoincrement,user_id integer not null references users(id)on delete cascade,credential_id blob not null unique,public_key blob not null,sign_count integer not null default 0,aaguid blob,transports text not null default '',backup_eligible integer not null default 0,backup_state integer not null default 0,rp_id text not null,name text not null,created_at text not null,last_used_at text not null default '')
 table user_recovery_codes on user_recovery_codes
@@ -696,14 +696,15 @@ columns of staging_merges
   7 | plan | TEXT | 1 | - | 0
   8 | media | INTEGER | 1 | 0 | 0
   9 | deployment_id | INTEGER | 1 | 0 | 0
-  10 | guard | TEXT | 1 | '' | 0
-  11 | error | TEXT | 1 | '' | 0
-  12 | error_key | TEXT | 1 | '' | 0
-  13 | error_args | TEXT | 1 | '' | 0
-  14 | restored | INTEGER | 1 | 1 | 0
-  15 | kept | INTEGER | 1 | 0 | 0
-  16 | created_at | TEXT | 1 | - | 0
-  17 | ended_at | TEXT | 1 | '' | 0
+  10 | undo_deployment_id | INTEGER | 1 | 0 | 0
+  11 | guard | TEXT | 1 | '' | 0
+  12 | error | TEXT | 1 | '' | 0
+  13 | error_key | TEXT | 1 | '' | 0
+  14 | error_args | TEXT | 1 | '' | 0
+  15 | restored | INTEGER | 1 | 1 | 0
+  16 | kept | INTEGER | 1 | 0 | 0
+  17 | created_at | TEXT | 1 | - | 0
+  18 | ended_at | TEXT | 1 | '' | 0
   fk 0 | 0 | sites | copy_id | id | NO ACTION | CASCADE | NONE
   fk 1 | 0 | sites | site_id | id | NO ACTION | CASCADE | NONE
   index staging_merges_copy unique=0 origin=c partial=0 on 0:2:copy_id, 1:0:id

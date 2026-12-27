@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +24,7 @@ import (
 type pairFixture struct {
 	*fixture
 	tables map[string]map[string]string // database -> table -> checksum
+	pushed map[string]string            // production's tables once something was imported in it
 }
 
 const liveRelease = "releases/20260101-000000/"
@@ -73,6 +75,10 @@ func newPair(t *testing.T) *pairFixture {
 			return []string{"id", "na`me"}, nil
 		case strings.Contains(q, "SUM(CRC32("):
 			d, tb := name(q)
+			if d == "site_3" && f.maria.Imported[d] != "" {
+				maps.Copy(f.tables[d], f.pushed)
+				f.pushed = nil
+			}
 			return []string{f.tables[d][tb]}, nil
 		case strings.HasPrefix(q, "SELECT COUNT(*) FROM `"):
 			return []string{"12"}, nil
@@ -330,6 +336,7 @@ func TestMergeAndUndo(t *testing.T) {
 		t.Fatalf("production changed while the merge was prepared: %s", got)
 	}
 	f.promote(t, res.Release)
+	f.pushed = map[string]string{"wp_options": "p3", "wp_forms": "p3"}
 	for _, part := range []string{"media", "database", "database"} { // a repeated step is harmless
 		p.Part = part
 		if _, err := f.Apply(ctx, p); err != nil {
@@ -343,7 +350,6 @@ func TestMergeAndUndo(t *testing.T) {
 	if got := f.maria.Imported["site_3"]; got != strings.Repeat("-- the copy's rows\n", 2) {
 		t.Fatalf("production imported %q", f.maria.Imported["site_3"])
 	}
-	f.tables["site_3"]["wp_options"], f.tables["site_3"]["wp_forms"] = "p3", "p3"
 	check := func(when string, want map[string]string) {
 		t.Helper()
 		for name, content := range want {
@@ -378,6 +384,12 @@ func TestMergeAndUndo(t *testing.T) {
 		if (tb.Name == "wp_options" || tb.Name == "wp_forms") && tb.Side != "" {
 			t.Errorf("a merged table still differs: %+v", tb)
 		}
+	}
+
+	// A row written while the merge was being verified is production's.
+	f.tables["site_3"]["wp_options"] = "p4"
+	if i := slices.IndexFunc(f.compared(t).Tables, func(tb rpc.StagingCompareTable) bool { return tb.Name == "wp_options" && tb.Side == onProduction }); i < 0 {
+		t.Error("a row written after the push is not production's change")
 	}
 
 	// Undone, production has what it had, and the copy's work is to be
@@ -473,6 +485,71 @@ func TestUndoIsRefusedWhenProductionChangedWhatWasMerged(t *testing.T) {
 	}
 	if f.read(f.prod, "wp-content/uploads/2026/12/new.jpg") != "(none)" {
 		t.Fatal("the uploads were not put back")
+	}
+}
+
+// A site's wp-config.php holds its database and its keys, and stays its own
+// even where something put a file in place of the link to it.
+func TestWPConfigIsNeverMerged(t *testing.T) {
+	f := newPair(t)
+	for _, s := range []state.Site{f.prod, f.stg} {
+		os.Remove(f.file(s, "wp-config.php"))
+		f.set(t, s, "wp-config.php", "<?php // "+s.Domain)
+	}
+	wantLines(t, f.compared(t))
+}
+
+// Of a tree too large to walk only a part is known, and part of a plugin
+// is not what goes in production.
+func TestCodeOfACutWalkIsNotMerged(t *testing.T) {
+	f := newPair(t)
+	f.work(t)
+	seen := f.compared(t)
+	defer func(n int) { maxWalked = n }(maxWalked)
+	maxWalked = 4
+	p := rpc.StagingMergeParams{Production: f.prod, Staging: f.stg, Merge: 8, ReleaseID: "20261227-120000", Items: picks(seen, nil)}
+	if _, err := f.Prepare(context.Background(), p); agentrpc.AsError(err) == nil || !strings.Contains(err.Error(), "too many files") {
+		t.Fatalf("prepare = %v", err)
+	}
+	p.Items = slices.DeleteFunc(p.Items, func(it rpc.StagingPick) bool { return !strings.HasPrefix(it.ID, "media:") })
+	if res, err := f.Prepare(context.Background(), p); err != nil || res.Media != 2 || res.Files != 0 {
+		t.Fatalf("uploads alone: %+v, %v", res, err)
+	}
+}
+
+// Uploads go in after the checks and the release: what production did to
+// one meanwhile is seen, and neither the merge nor its way back loses it.
+func TestUploadsChangedDuringAMergeAreKept(t *testing.T) {
+	ctx := context.Background()
+	f := newPair(t)
+	f.work(t)
+	const own = "wp-content/uploads/2026/11/a.jpg"
+	f.set(t, f.stg, own, "the copy's")
+	p := rpc.StagingMergeParams{Production: f.prod, Staging: f.stg, Merge: 9, ReleaseID: "20261227-120000", Items: picks(f.compared(t), nil), Part: "media"}
+	if _, err := f.Prepare(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	const late = "wp-content/uploads/2026/12/new.jpg"
+	f.set(t, f.prod, late, "a customer's")
+	_, err := f.Apply(ctx, p)
+	if e := agentrpc.AsError(err); e == nil || e.Key != "staging.changed" || e.Args[0] != late {
+		t.Fatalf("apply = %v", err)
+	}
+	if got := f.read(f.prod, own); got != "the copy's" {
+		t.Fatalf("the uploads before it were not merged: %q", got)
+	}
+	for range 2 { // the panel may have to ask again
+		if _, err := f.Undo(ctx, rpc.StagingUndoParams{Production: f.prod, Merge: 9, Checked: true}); err != nil {
+			t.Fatal(err)
+		}
+		if a, b := f.read(f.prod, own), f.read(f.prod, late); a != "first" || b != "a customer's" {
+			t.Fatalf("production has %q and %q", a, b)
+		}
+	}
+	// A person's undo keeps asking, however often one failed before.
+	_, err = f.Undo(ctx, rpc.StagingUndoParams{Production: f.prod, Merge: 9, ReleaseID: "20261227-130000"})
+	if e := agentrpc.AsError(err); e == nil || e.Key != "staging.undoChanged" {
+		t.Fatalf("undo = %v", err)
 	}
 }
 

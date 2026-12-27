@@ -171,7 +171,7 @@ func (st stagingService) Undo(actor string, prod, stg state.Site, id int64) (job
 	_, err = srv.Store.MutateStagingMerge(id, func(m *state.StagingMerge) error {
 		switch undoable(*m, newest) {
 		case undoYes:
-			m.Status = state.MergeUndoing
+			m.Status, m.UndoDeploymentID = state.MergeUndoing, 0
 			m.SetError(nil)
 			return nil
 		case undoNewer:
@@ -261,15 +261,17 @@ func (s *Server) registerMergeKinds(q *jobs.Queue) {
 // It asks the agent nothing: a merge that may have changed production says
 // so, and can be undone.
 func (s *Server) settleMerge(j state.Job) {
-	m, ok := s.hookMerge(j, state.MergeRunning)
-	if !ok {
-		return
+	if m, ok := s.hookMerge(j, state.MergeRunning); ok {
+		s.leaveMerge(m, j.Status == state.JobCanceled)
 	}
+}
+
+func (s *Server) leaveMerge(m state.StagingMerge, canceled bool) {
 	cause := mergeInterrupted()
-	if j.Status == state.JobCanceled {
+	if canceled {
 		cause = mergeStopped()
 	}
-	s.abandonBuild(m)
+	s.abandonBuild(m.SiteID, m.DeploymentID)
 	touched := m.Stage != state.StageMeasure && m.Stage != state.StageSave
 	_, err := s.Store.MutateStagingMerge(m.ID, func(m *state.StagingMerge) error {
 		m.Status, m.EndedAt = state.MergeFailed, time.Now()
@@ -284,16 +286,59 @@ func (s *Server) settleMerge(j state.Job) {
 
 // settleUndo is staging.undo's: undoing again finishes what it began.
 func (s *Server) settleUndo(j state.Job) {
-	m, ok := s.hookMerge(j, state.MergeUndoing)
-	if !ok {
-		return
+	if m, ok := s.hookMerge(j, state.MergeUndoing); ok {
+		s.leaveUndo(m, j.Status == state.JobCanceled)
 	}
-	s.abandonBuild(m)
+}
+
+func (s *Server) leaveUndo(m state.StagingMerge, canceled bool) {
+	s.abandonBuild(m.SiteID, m.UndoDeploymentID)
 	var cause error
-	if j.Status != state.JobCanceled {
+	if !canceled {
 		cause = mergeInterrupted()
 	}
 	s.keepMerged(m.ID, cause)
+}
+
+// settleLeftMerges settles the merges at work that no job is at work on: one
+// whose record could not be written when its job ended. Left so, the copy's
+// page would say for ever that it is merging.
+func (s *Server) settleLeftMerges() {
+	left, err := s.Store.UnfinishedStagingMerges()
+	if err != nil || len(left) == 0 {
+		s.logIfErr(err, "UnfinishedStagingMerges")
+		return
+	}
+	// Read after them: a merge has its job before it is seen without one.
+	stagingMu.Lock()
+	defer stagingMu.Unlock()
+	active, err := s.Store.ActiveJobs()
+	if err != nil {
+		s.logIfErr(err, "ActiveJobs")
+		return
+	}
+	busy := map[int64]bool{}
+	for _, j := range active {
+		var p mergePayload
+		if (j.Kind == "staging.merge" || j.Kind == "staging.undo") && json.Unmarshal([]byte(j.Payload), &p) == nil {
+			busy[p.MergeID] = true
+		}
+	}
+	for _, m := range left {
+		if busy[m.ID] {
+			continue
+		}
+		// As it is now: its job may have ended it in between.
+		if m, err = s.Store.StagingMerge(m.ID); err != nil {
+			continue
+		}
+		switch m.Status {
+		case state.MergeRunning:
+			s.leaveMerge(m, false)
+		case state.MergeUndoing:
+			s.leaveUndo(m, false)
+		}
+	}
 }
 
 func (s *Server) hookMerge(j state.Job, status state.MergeStatus) (state.StagingMerge, bool) {
@@ -308,20 +353,20 @@ func (s *Server) hookMerge(j state.Job, status state.MergeStatus) (state.Staging
 // abandonBuild fails the release a merge or an undo was building. Its
 // directory may be there, and one being promoted may be live: the
 // reconcile looks.
-func (s *Server) abandonBuild(m state.StagingMerge) {
-	if m.DeploymentID == 0 {
+func (s *Server) abandonBuild(siteID, deploymentID int64) {
+	if deploymentID == 0 {
 		return
 	}
-	d, err := s.Store.GetDeployment(m.DeploymentID)
+	d, err := s.Store.GetDeployment(deploymentID)
 	if err != nil {
 		return
 	}
 	switch d.Status {
 	case state.DeployPending, state.DeployBuilding:
 		s.logIfErr(s.move(&d, state.DeployFailed, state.DeploymentUpdate{}), "MoveDeployment")
-		s.flagReconcile(m.SiteID)
+		s.flagReconcile(siteID)
 	case state.DeployPromoting, state.DeployVerifying:
-		s.flagReconcile(m.SiteID)
+		s.flagReconcile(siteID)
 	}
 }
 
@@ -387,10 +432,10 @@ func (s *Server) runStagingMerge(ctx context.Context, r *jobs.Run) error {
 			// From here production changes: a cancel stops nothing any more.
 			touched, ctx = true, context.WithoutCancel(ctx)
 		}
-		if err := mr.note(func(m *state.StagingMerge) { m.Stage = stage }); err != nil {
-			return err
+		err := mr.note(func(m *state.StagingMerge) { m.Stage = stage })
+		if err == nil {
+			err = steps[stage](ctx)
 		}
-		err := steps[stage](ctx)
 		switch {
 		case err == nil:
 			continue
@@ -469,13 +514,13 @@ func (mr *mergeRun) params() rpc.StagingMergeParams {
 // code. Run again, it starts over with a new release.
 func (mr *mergeRun) save(ctx context.Context) error {
 	s := mr.s
-	s.abandonBuild(mr.m)
+	s.abandonBuild(mr.m.SiteID, mr.m.DeploymentID)
 	p := mr.params()
 	p.Items, p.Tables = picks(mr.m.Plan), mr.m.Plan.Tables
 	var d state.Deployment
 	if hasCode(mr.m.Plan) {
 		var err error
-		if d, err = mr.newBuild(mr.m.GuardJSON); err != nil {
+		if d, err = mr.newBuild(mr.m.GuardJSON, func(m *state.StagingMerge, id int64) { m.DeploymentID = id }); err != nil {
 			return err
 		}
 		p.ReleaseID = d.ReleaseID
@@ -498,15 +543,16 @@ func (mr *mergeRun) save(ctx context.Context) error {
 	return mr.built(&d, res.Release)
 }
 
-// newBuild records the release the agent is about to build.
-func (mr *mergeRun) newBuild(guardJSON string) (state.Deployment, error) {
+// newBuild records the release the agent is about to build, and has keep
+// write its number on the merge.
+func (mr *mergeRun) newBuild(guardJSON string, keep func(*state.StagingMerge, int64)) (state.Deployment, error) {
 	d, err := mr.s.Store.CreateDeployment(state.Deployment{
 		SiteID: mr.prod.ID, ReleaseID: siteval.NewReleaseID(time.Now()), Status: state.DeployPending,
 	})
 	if err != nil {
 		return d, err
 	}
-	if err := mr.note(func(m *state.StagingMerge) { m.DeploymentID = d.ID }); err != nil {
+	if err := mr.note(func(m *state.StagingMerge) { keep(m, d.ID) }); err != nil {
 		return d, err
 	}
 	return d, mr.s.move(&d, state.DeployBuilding, state.DeploymentUpdate{GuardJSON: guardJSON})
@@ -678,7 +724,7 @@ func (mr *mergeRun) recount() {
 
 // drop undoes the preparation of a merge that will not change production.
 func (mr *mergeRun) drop(ctx context.Context) {
-	mr.s.abandonBuild(mr.m)
+	mr.s.abandonBuild(mr.m.SiteID, mr.m.DeploymentID)
 	if mr.m.Stage == state.StageMeasure {
 		return
 	}
@@ -696,11 +742,23 @@ func (s *Server) settleMergeAs(ctx context.Context, prod, stg state.Site, id int
 // restore puts production back after a failure and ends the merge.
 func (mr *mergeRun) restore(ctx context.Context, cause error) error {
 	// Kept with the cause while it runs: a restart meanwhile resumes here.
-	if err := mr.note(func(m *state.StagingMerge) { m.SetError(cause) }); err != nil {
-		return err
-	}
+	// Production comes first: it is put back even if this cannot be written.
+	mr.s.logIfErr(mr.note(func(m *state.StagingMerge) { m.SetError(cause) }), "MutateStagingMerge")
 	mr.progress(92, "Putting production back: "+cause.Error())
 	back := mr.putBack(ctx)
+	// An agent that went down with the step is up again in seconds.
+	for _, wait := range putBackWaits {
+		if back == nil {
+			break
+		}
+		mr.progress(-1, "Trying again in "+wait.String()+": "+back.Error())
+		time.Sleep(wait)
+		back = mr.putBack(ctx)
+	}
+	if back != nil && hasCode(mr.m.Plan) {
+		// Which release is live could not be settled.
+		mr.s.flagReconcile(mr.m.SiteID)
+	}
 	if err := mr.note(func(m *state.StagingMerge) {
 		m.Status, m.EndedAt = state.MergeFailed, time.Now()
 		m.Restored, m.Kept = back == nil, back != nil
@@ -713,6 +771,9 @@ func (mr *mergeRun) restore(ctx context.Context, cause error) error {
 	mr.progress(98, "Production is as it was before the merge")
 	return cause
 }
+
+// putBackWaits are the pauses between the attempts to put production back.
+var putBackWaits = []time.Duration{3 * time.Second, 10 * time.Second, 30 * time.Second}
 
 // putBack returns production to what it was: the release it served, then
 // its uploads and tables. It can be repeated.
@@ -764,8 +825,8 @@ func (s *Server) runStagingUndo(ctx context.Context, r *jobs.Run) error {
 		}
 		return err
 	}
-	if err := mr.undo(context.WithoutCancel(ctx)); err != nil {
-		s.abandonBuild(mr.m)
+	if err := mr.undo(context.WithoutCancel(ctx), r.Job().Attempts > 1); err != nil {
+		s.abandonBuild(mr.m.SiteID, mr.m.UndoDeploymentID)
 		s.keepMerged(mr.m.ID, err)
 		return err
 	}
@@ -780,13 +841,32 @@ func (s *Server) runStagingUndo(ctx context.Context, r *jobs.Run) error {
 	return nil
 }
 
-func (mr *mergeRun) undo(ctx context.Context) error {
+// undo resumes where a restart stopped it: the release it made says how far
+// it had got.
+func (mr *mergeRun) undo(ctx context.Context, again bool) error {
 	s := mr.s
-	d, err := mr.undoRelease(ctx)
-	if err != nil {
+	if err := mr.settleMerged(ctx); err != nil {
 		return err
 	}
-	if d.ID != 0 {
+	var d state.Deployment
+	if mr.m.UndoDeploymentID != 0 {
+		var err error
+		if d, err = s.Store.GetDeployment(mr.m.UndoDeploymentID); err != nil {
+			return err
+		}
+	}
+	if d.Status != state.DeployPromoting && d.Status != state.DeployPromoted {
+		var err error
+		d, err = mr.undoRelease(ctx)
+		switch {
+		case again && d.ID == 0 && mergeGone(err):
+			// All was back, and what was kept is gone: only this record
+			// was left to write.
+		case err != nil:
+			return err
+		}
+	}
+	if d.Status == state.DeployPromoting {
 		if err := mr.promote(ctx, d); err != nil {
 			s.logIfErr(s.move(&d, state.DeployCreated, state.DeploymentUpdate{}), "MoveDeployment")
 			s.reconcileLive(ctx, mr.prod)
@@ -801,29 +881,45 @@ func (mr *mergeRun) undo(ctx context.Context) error {
 	return nil
 }
 
+// settleMerged says what became of the merge's own release when the merge
+// ended without knowing: live or not, the undo's takes its place.
+func (mr *mergeRun) settleMerged(ctx context.Context) error {
+	if mr.m.DeploymentID == 0 {
+		return nil
+	}
+	d, err := mr.s.Store.GetDeployment(mr.m.DeploymentID)
+	if err != nil || d.Status != state.DeployPromoting && d.Status != state.DeployVerifying {
+		return err
+	}
+	cur, err := mr.s.currentRelease(ctx, mr.prod)
+	if err != nil {
+		return err
+	}
+	if cur == d.ReleaseID {
+		return mr.s.move(&d, state.DeployPromoted, state.DeploymentUpdate{})
+	}
+	return mr.s.move(&d, state.DeployCreated, state.DeploymentUpdate{})
+}
+
 // undoRelease has the agent put back the uploads and tables and build the
 // release with production's own code, about to go live (none when the merge
-// had no code). One a restart found built is used.
+// had no code). It refuses when production changed since what was merged,
+// also after a merge that stopped half way: a file is then the merge's or
+// the one from before.
 func (mr *mergeRun) undoRelease(ctx context.Context) (state.Deployment, error) {
 	s := mr.s
 	var d state.Deployment
 	if hasCode(mr.m.Plan) && mr.m.DeploymentID != 0 {
-		last, err := s.Store.GetDeployment(mr.m.DeploymentID)
-		if err != nil {
-			return d, err
-		}
-		if last.Status == state.DeployPromoting {
-			return last, nil
-		}
-		s.abandonBuild(mr.m)
-		if d, err = mr.newBuild(""); err != nil {
+		s.abandonBuild(mr.m.SiteID, mr.m.UndoDeploymentID)
+		var err error
+		if d, err = mr.newBuild("", func(m *state.StagingMerge, id int64) { m.UndoDeploymentID = id }); err != nil {
 			return d, err
 		}
 	}
 	mr.progress(20, "Putting back what the merge replaced")
 	var res rpc.StagingMergeResult
 	if err := agentrpc.Into(ctx, s.Agent, agentrpc.UndoMerge, rpc.StagingUndoParams{Production: mr.prod, Merge: mr.m.ID,
-		ReleaseID: d.ReleaseID, Checked: !mr.m.Restored}, &res); err != nil {
+		ReleaseID: d.ReleaseID}, &res); err != nil {
 		return d, err
 	}
 	if d.ID == 0 {
@@ -844,8 +940,10 @@ func (st stagingService) forgetMerges(ctx context.Context, prod, stg state.Site)
 	}
 }
 
-// runStagingSweep ends the time to undo of the merges older than mergeKeep.
+// runStagingSweep ends the time to undo of the merges older than mergeKeep,
+// and settles those a job left at work.
 func (s *Server) runStagingSweep(ctx context.Context, r *jobs.Run) error {
+	s.settleLeftMerges()
 	kept, err := s.Store.KeptStagingMerges()
 	if err != nil {
 		return err

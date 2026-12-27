@@ -129,7 +129,10 @@ type StagingMerge struct {
 	Plan         MergePlan
 	Media        int
 	DeploymentID int64
-	GuardJSON    string
+	// UndoDeploymentID is the release an undo builds, apart: which of the two
+	// is live decides what is in production.
+	UndoDeploymentID int64
+	GuardJSON        string
 	// Error is why it failed, in English; ErrorKey and ErrorArgs, when it
 	// has them, name it in the API's catalogue.
 	Error     string
@@ -144,12 +147,12 @@ type StagingMerge struct {
 	EndedAt   time.Time
 }
 
-const mergeCols = `id, site_id, copy_id, copy_name, actor, status, stage, plan, media, deployment_id, guard, error, error_key, error_args, restored, kept, created_at, ended_at`
+const mergeCols = `id, site_id, copy_id, copy_name, actor, status, stage, plan, media, deployment_id, undo_deployment_id, guard, error, error_key, error_args, restored, kept, created_at, ended_at`
 
 func scanMerge(row scanner) (StagingMerge, error) {
 	var m StagingMerge
 	var plan, args, created, ended string
-	err := row.Scan(&m.ID, &m.SiteID, &m.CopyID, &m.CopyName, &m.Actor, &m.Status, &m.Stage, &plan, &m.Media, &m.DeploymentID,
+	err := row.Scan(&m.ID, &m.SiteID, &m.CopyID, &m.CopyName, &m.Actor, &m.Status, &m.Stage, &plan, &m.Media, &m.DeploymentID, &m.UndoDeploymentID,
 		&m.GuardJSON, &m.Error, &m.ErrorKey, &args, &m.Restored, &m.Kept, &created, &ended)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, ErrNotFound
@@ -254,8 +257,8 @@ func (s *Store) MutateStagingMerge(id int64, fn func(*StagingMerge) error) (Stag
 			}
 			args = string(b)
 		}
-		if _, err := conn.ExecContext(ctx, `UPDATE staging_merges SET status = ?, stage = ?, media = ?, deployment_id = ?, guard = ?, error = ?, error_key = ?, error_args = ?, restored = ?, kept = ?, ended_at = ? WHERE id = ?`,
-			m.Status, m.Stage, m.Media, m.DeploymentID, m.GuardJSON, m.Error, m.ErrorKey, args, m.Restored, m.Kept, ended, id); err != nil {
+		if _, err := conn.ExecContext(ctx, `UPDATE staging_merges SET status = ?, stage = ?, media = ?, deployment_id = ?, undo_deployment_id = ?, guard = ?, error = ?, error_key = ?, error_args = ?, restored = ?, kept = ?, ended_at = ? WHERE id = ?`,
+			m.Status, m.Stage, m.Media, m.DeploymentID, m.UndoDeploymentID, m.GuardJSON, m.Error, m.ErrorKey, args, m.Restored, m.Kept, ended, id); err != nil {
 			return err
 		}
 		if m.Kept {
@@ -271,6 +274,12 @@ func (s *Store) MutateStagingMerge(id int64, fn func(*StagingMerge) error) (Stag
 	return m, nil
 }
 
+// UnfinishedStagingMerges reads the merges and undos at work, or that a job
+// left so.
+func (s *Store) UnfinishedStagingMerges() ([]StagingMerge, error) {
+	return s.merges(`status IN ('running', 'undoing') ORDER BY id`)
+}
+
 // NewestStagingMerge is the number of the last merge into production that
 // went in and was not undone (0: none).
 func (s *Store) NewestStagingMerge(productionID int64) (int64, error) {
@@ -283,6 +292,6 @@ func (s *Store) NewestStagingMerge(productionID int64) (int64, error) {
 // deployment: its job settles it, not the reconcile.
 func (s *Store) MergeOwnsDeployment(deploymentID int64) (bool, error) {
 	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM staging_merges WHERE deployment_id = ? AND status IN ('running', 'undoing')`, deploymentID).Scan(&n)
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM staging_merges WHERE ? IN (deployment_id, undo_deployment_id) AND status IN ('running', 'undoing')`, deploymentID).Scan(&n)
 	return n > 0, err
 }

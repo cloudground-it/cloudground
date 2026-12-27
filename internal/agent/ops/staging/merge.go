@@ -65,6 +65,10 @@ func (o *Ops) Prepare(ctx context.Context, p rpc.StagingMergeParams) (rpc.Stagin
 		return res, err
 	}
 	defer done()
+	if (c.prod.cut || c.stg.cut) && slices.ContainsFunc(p.Items, func(it rpc.StagingPick) bool { return !strings.HasPrefix(it.ID, "media:") }) {
+		// Half of WordPress, or of a plugin, would go in.
+		return res, agentrpc.Invalid("the site has too many files of code to merge")
+	}
 	plan := mergePlan{Merge: p.Merge, Production: prod.ID, Copy: stg.ID, Versions: map[string]string{}, Tables: p.Tables}
 	if plan.Ops, err = c.pick(p.Items, plan.Versions); err != nil {
 		return res, err
@@ -89,8 +93,9 @@ func (o *Ops) Prepare(ctx context.Context, p rpc.StagingMergeParams) (rpc.Stagin
 	}
 	defer saved.Close()
 	for i, op := range plan.Ops {
-		if _, had := c.prod.get(op.Path); had {
-			plan.Ops[i].Had = true
+		if n, had := c.prod.get(op.Path); had {
+			n.Sum = c.prod.sum(op.Path)
+			plan.Ops[i].Had, plan.Ops[i].Before = true, n
 			if err := put(c.prod.r, c.prod.rel(op.Path), saved, op.Path); err != nil {
 				return res, fmt.Errorf("keep production's %s: %w", op.Path, err)
 			}
@@ -129,8 +134,7 @@ func (c *comparison) pick(picks []rpc.StagingPick, versions map[string]string) (
 		i := slices.IndexFunc(c.items, func(it item) bool { return it.id == want.ID && it.side != onProduction })
 		if i < 0 || seen[want.ID] || c.digest(c.items[i]) != want.Digest {
 			name := strings.TrimPrefix(want.ID[strings.Index(want.ID, ":")+1:], "wp-content/")
-			return nil, &agentrpc.Error{Code: agentrpc.CodeConflict, Key: "staging.changed", Args: []string{name},
-				Message: name + " changed since the comparison; compare again"}
+			return nil, errChanged(name)
 		}
 		seen[want.ID] = true
 		it := c.items[i]
@@ -159,6 +163,12 @@ func (c *comparison) pick(picks []rpc.StagingPick, versions map[string]string) (
 	}
 	slices.SortFunc(ops, func(a, b mergeOp) int { return strings.Compare(a.Path, b.Path) })
 	return ops, nil
+}
+
+// errChanged is something chosen that is not as it was looked at.
+func errChanged(name string) error {
+	return &agentrpc.Error{Code: agentrpc.CodeConflict, Key: "staging.changed", Args: []string{name},
+		Message: name + " changed since the comparison; compare again"}
 }
 
 // buildWith makes production's release id: its live one with the code files
@@ -245,9 +255,17 @@ func (o *Ops) applyMedia(prod, stg state.Site, plan mergePlan) error {
 		return err
 	}
 	defer sr.Close()
+	now := &side{r: pr, files: map[string]node{}, full: true}
 	for _, op := range plan.Ops {
 		if !isMedia(op.Path) {
 			continue
+		}
+		switch now.holds(op) {
+		case merged:
+			continue // by a run a restart cut short
+		case other:
+			// What was kept of it is not what would be replaced.
+			return errChanged(op.Path)
 		}
 		rel := upload(op.Path)
 		if !op.Put {
@@ -317,14 +335,34 @@ func (o *Ops) applyTables(ctx context.Context, prod, stg state.Site, plan mergeP
 	} else if err != nil {
 		return err
 	}
-	return o.pushTables(ctx, prod, stg, plan.Tables)
+	// What the next comparison starts from is read here: by the end of the
+	// merge a visitor may have written a row, which is production's change.
+	plan.Pushed = map[string]tableBase{}
+	for _, t := range plan.Tables {
+		sum, err := o.checksum(ctx, stg.Config.Database.Name, t)
+		if err != nil {
+			return err
+		}
+		plan.Pushed[t] = tableBase{Copy: sum}
+	}
+	if err := o.pushTables(ctx, prod, stg, plan.Tables); err != nil {
+		return err
+	}
+	for _, t := range plan.Tables {
+		sum, err := o.checksum(ctx, prod.Config.Database.Name, t)
+		if err != nil {
+			return err
+		}
+		plan.Pushed[t] = tableBase{Copy: plan.Pushed[t].Copy, Production: sum}
+	}
+	return o.writePlan(plan)
 }
 
 // Undo puts production back as it was before a merge: its uploads and
 // tables at once, its code in release p.ReleaseID, for the panel to
-// promote (or not at all, when the panel goes back to the old release). A
-// person's undo is refused when production changed what was merged since,
-// rather than lose that change.
+// promote (or not at all, when the panel goes back to the old release).
+// What production changed of the merged files since is not lost: a person's
+// undo is refused, and the merge's own way back (Checked) leaves it.
 func (o *Ops) Undo(ctx context.Context, p rpc.StagingUndoParams) (rpc.StagingMergeResult, error) {
 	var res rpc.StagingMergeResult
 	prod := p.Production
@@ -342,18 +380,18 @@ func (o *Ops) Undo(ctx context.Context, p rpc.StagingUndoParams) (rpc.StagingMer
 		return res, err
 	}
 	s := &side{r: pr, live: live, files: map[string]node{}, full: true}
-	if !p.Checked && !plan.Checked {
-		for _, op := range plan.Ops {
-			_, there := s.get(op.Path)
-			if there != op.Put || there && !s.was(op.Path, op.After) {
+	// A file can be the merge's or, after an undo that stopped half way, the
+	// one from before.
+	back := map[string]bool{}
+	for _, op := range plan.Ops {
+		switch s.holds(op) {
+		case merged:
+			back[op.Path] = true
+		case other:
+			if !p.Checked {
 				return res, &agentrpc.Error{Code: agentrpc.CodeConflict, Key: "staging.undoChanged", Args: []string{op.Path},
 					Message: "production changed " + op.Path + " after the merge: undoing it would lose that change"}
 			}
-		}
-		// From here a repeat finds some of it already back.
-		plan.Checked = true
-		if err := o.writePlan(plan); err != nil {
-			return res, err
 		}
 	}
 	dir := o.mergeDir(prod.ID, plan.Merge)
@@ -376,7 +414,7 @@ func (o *Ops) Undo(ctx context.Context, p rpc.StagingUndoParams) (rpc.StagingMer
 		}
 	}
 	for _, op := range plan.Ops {
-		if !isMedia(op.Path) {
+		if !isMedia(op.Path) || !back[op.Path] {
 			continue
 		}
 		if op.Had {
@@ -495,15 +533,8 @@ func (o *Ops) Settle(ctx context.Context, p rpc.StagingMergeParams) (agentrpc.No
 				base.Versions[id] = v
 			}
 		}
-		for _, t := range plan.Tables {
-			var now tableBase
-			if now.Copy, err = o.checksum(ctx, stg.Config.Database.Name, t); err != nil {
-				return none, err
-			}
-			if now.Production, err = o.checksum(ctx, prod.Config.Database.Name, t); err != nil {
-				return none, err
-			}
-			base.Tables[t] = now
+		for t, sums := range plan.Pushed {
+			base.Tables[t] = sums
 		}
 		base.By = p.Merge
 		if err := base.write(o.baselinePath(stg.ID)); err != nil {

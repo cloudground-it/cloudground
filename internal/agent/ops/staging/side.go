@@ -34,7 +34,8 @@ type side struct {
 	live  string
 	files map[string]node
 	// full: the walk stopped at its bound, so a missing name proves nothing.
-	full bool
+	// cut: it did among the code, so not even a plugin's list is whole.
+	full, cut bool
 }
 
 // generated are the folders and files a site writes by itself, never part
@@ -88,11 +89,14 @@ func (s *side) walk(rel, prefix string, bound int) error {
 			}
 			return nil
 		}
-		if !fi.Mode().IsRegular() {
+		// wp-config.php is a link to the site's own (ops/release SPEC §1).
+		// Where something made a file of it, it still holds that site's
+		// database and keys: never the other's.
+		if !fi.Mode().IsRegular() || prefix == "" && name == "wp-config.php" {
 			return nil
 		}
 		if n == bound {
-			s.full = true
+			s.full, s.cut = true, s.cut || prefix == ""
 			return fs.SkipAll
 		}
 		n++
@@ -184,6 +188,27 @@ func (s *side) was(name string, n node) bool {
 		return false
 	}
 	return cur.MTime == n.MTime || n.Sum != "" && s.sum(name) == n.Sum
+}
+
+// held is which file production has where a merge changed one.
+type held int
+
+const (
+	other  held = iota // neither: production changed it since
+	merged             // the merge's
+	before             // its own, from before the merge
+)
+
+// holds tells which of op's files s, production, has.
+func (s *side) holds(op mergeOp) held {
+	_, there := s.get(op.Path)
+	switch {
+	case there == op.Put && (!there || s.was(op.Path, op.After)):
+		return merged
+	case there == op.Had && (!there || s.was(op.Path, op.Before)):
+		return before
+	}
+	return other
 }
 
 // alike reports whether a and b both have name, with the same content.

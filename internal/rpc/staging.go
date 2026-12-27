@@ -196,9 +196,10 @@ type StagingMergeResult struct {
 	Media   int           `json:"media"`
 }
 
-// StagingUndoParams puts production back as it was before a merge. Checked
-// is false for a person's undo: production is then refused if what the
-// merge put there has changed since. ReleaseID builds the release with the
+// StagingUndoParams puts production back as it was before a merge. Where
+// production changed one of the merge's files since, a person's undo
+// (Checked false) is refused, and the merge's own way back (Checked) leaves
+// that file. ReleaseID builds the release with the
 // code as it was; empty leaves the code to the caller.
 type StagingUndoParams struct {
 	Production state.Site `json:"production"`

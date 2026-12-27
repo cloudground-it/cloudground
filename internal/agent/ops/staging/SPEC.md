@@ -220,8 +220,9 @@ the site (`DeleteSite`, ops/sites).
   clone, an update and a merge. A tree past the walk's bound gets none: a
   partial one would call every file past it new.
 - **`<production id>/merge-<n>/`**: what merge n does and what it replaced
-  (§9): `plan.json`, `files/`, `tables.sql`, and the copy's `baseline.gz` as it
-  was before.
+  (§9): `plan.json` (each file as it was and as the merge leaves it, and the
+  tables' checksums right after the push), `files/`, `tables.sql`, and the
+  copy's `baseline.gz` as it was before.
 
 A copy made before v1.2.0 has no baseline until it is started over (§10).
 
@@ -236,7 +237,9 @@ and the options WordPress rewrites all day (`cron`, `rewrite_rules`,
 The files of a site are those of its live release and its uploads
 (`shared/uploads`), under one set of names. What a site writes by itself is
 left out: caches, logs, updates in progress, the panel's connector,
-Elementor's generated stylesheets; `.git` too. A file is unchanged when its
+Elementor's generated stylesheets; `.git` too. So is `wp-config.php` at the
+top, even as a file in place of the link to the site's own: it has that site's
+database and keys. A file is unchanged when its
 size and time are the recorded ones, or its content is (SHA-256, up to 8 MiB).
 Uploads are told by size and time alone: reading years of them would take
 longer than anyone waits, and what copies one keeps its time.
@@ -283,7 +286,9 @@ or a part is applied.
 
 ### 9.1 Prepare
 
-Under both locks: the push policy for the tables; the comparison again, where
+Refused when the walk of the code was cut on either side and code was chosen
+(400): half of a plugin would go in; uploads and tables still can. Under both
+locks: the push policy for the tables; the comparison again, where
 an item whose digest is not the one asked for, or that is gone, is a conflict
 (`staging.changed`, with its name). Then the plan: each file with what it will
 be, or that it goes; for a whole item production's becomes the copy's,
@@ -297,19 +302,25 @@ Repeated, it starts over.
 ### 9.2 Apply
 
 `media`: the planned uploads are copied into production's, or removed; one that
-changed on the copy since the plan is a conflict. `database`: production's own
+changed on the copy since the plan is a conflict, and so is one production
+changed (`staging.changed`): what was kept of it is not what would be lost.
+`database`: production's own
 tables are dumped to `tables.sql` first, and that dump restored once in a
 throwaway database to know it can be; only then the copy's are pushed (§6,
-steps 4 to 7). A table production lacks is noted, for the undo to drop. Both
+steps 4 to 7). A table production lacks is noted, for the undo to drop. The
+tables' checksums are read around the push and kept in the plan: a row a
+visitor writes while the merge is verified is production's change. Both
 parts can be repeated: the dump has its name only once whole, so a repeat never
 keeps the copy's rows as production's.
 
 ### 9.3 Undo
 
-A person's undo (`Checked` false) is refused (`staging.undoChanged`, with the
-path) when a file is not as the merge left it: production changed it since, and
-that change would be lost. Tables are not checked, and the panel says so before
-asking. With `ReleaseID`, the release with production's own code is built first
+Each file is the merge's, the one from before (the merge or an earlier undo
+stopped half way), or neither: production changed it since, and that change
+would be lost. A person's undo (`Checked` false) is then refused
+(`staging.undoChanged`, with the path); the merge's own way back (`Checked`)
+leaves that upload as it is and puts back the others. Tables are not checked,
+and the panel says so before asking. With `ReleaseID`, the release with production's own code is built first
 (it can fail with nothing changed), from the live one, so what production
 changed elsewhere stays; without it the caller goes back to a release itself.
 Then uploads go back, then the tables, in one import that puts everything back
@@ -318,7 +329,8 @@ if it fails. It can be repeated. A merge whose folder is gone is
 
 ### 9.4 Settle
 
-- `merged`: the baseline takes what was merged (not for a copy without one: it
+- `merged`: the baseline takes what was merged, tables by the checksums of the
+  push (§9.2) (not for a copy without one: it
   would cover a part), the old one kept in the merge's folder; the folders of
   production's older merges go, because only the newest can be undone.
 - `undone`: the baseline from before comes back, if this merge wrote the last

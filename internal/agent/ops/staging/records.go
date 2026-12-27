@@ -120,8 +120,10 @@ type mergeOp struct {
 	// Put: the copy's file goes in, as After. Otherwise production's goes.
 	Put   bool `json:"put"`
 	After node `json:"after"`
-	// Had: production had the file, kept under files/ in the merge's folder.
-	Had bool `json:"had"`
+	// Had: production had the file, as Before, kept under files/ in the
+	// merge's folder.
+	Had    bool `json:"had"`
+	Before node `json:"before"`
 }
 
 // mergePlan is what one merge does, settled when it was prepared; the steps
@@ -135,8 +137,8 @@ type mergePlan struct {
 	Tables     []string          `json:"tables"`
 	// Absent are the tables production did not have: undoing drops them.
 	Absent []string `json:"absent"`
-	// Checked: an undo has made sure production still has what was merged.
-	Checked bool `json:"checked"`
+	// Pushed are the merged tables' checksums from when they went in.
+	Pushed map[string]tableBase `json:"pushed,omitempty"`
 }
 
 func (o *Ops) readPlan(productionID, n int64) (mergePlan, error) {

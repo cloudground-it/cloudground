@@ -387,6 +387,7 @@ var stepStagingCopies = schemaStep{version: 37, stmts: []string{
 		plan          TEXT NOT NULL,
 		media         INTEGER NOT NULL DEFAULT 0,
 		deployment_id INTEGER NOT NULL DEFAULT 0,
+		undo_deployment_id INTEGER NOT NULL DEFAULT 0,
 		guard         TEXT NOT NULL DEFAULT '',
 		error         TEXT NOT NULL DEFAULT '',
 		error_key     TEXT NOT NULL DEFAULT '',
