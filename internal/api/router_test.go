@@ -134,7 +134,9 @@ var sessionOnly = map[string]bool{
 	"POST /api/backups/foreign/restore":   true,
 	"POST /api/system/updates/apply":      true,
 	// Neither an API token nor an MCP client can take every site down.
-	"POST /api/system/reboot": true,
+	"POST /api/system/reboot":        true,
+	"PUT /api/system/reboot/plan":    true,
+	"DELETE /api/system/reboot/plan": true,
 	// An API token cannot open Quarry.
 	"POST /api/sites/{id}/quarry/handoff": true,
 }
@@ -706,6 +708,7 @@ func TestRouteBodyLimitsArePinned(t *testing.T) {
 		"DELETE /api/sites/{id}/protected-paths":       smallBody,
 		"PUT /api/sites/{id}/uptime":                   smallBody,
 		"POST /api/system/updates/apply":               smallBody,
+		"PUT /api/system/reboot/plan":                  smallBody,
 		"PUT /api/sites/{id}/mail":                     smallBody,
 		"POST /api/sites/{id}/mail/test":               smallBody,
 		"POST /api/settings/mail/test":                 smallBody,

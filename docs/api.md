@@ -156,6 +156,7 @@ When **Require 2FA for admins** is on, an `admin` account without two-factor aut
   - `PUT /api/sites/{id}/wp/two-factor`: 8 KiB
   - `POST /api/runtimes/install`: 8 KiB
   - `POST /api/system/updates/apply`: 8 KiB
+  - `PUT /api/system/reboot/plan`: 8 KiB
   - `POST /api/blocklist/blocks`: 8 KiB
   - `DELETE /api/blocklist/blocks`: 8 KiB
   - `POST /api/blocklist/allowed`: 8 KiB
@@ -592,6 +593,9 @@ session (an API token gets 403); an operator adds `"sftp"` keys to its sites.
 | `POST` | `/api/system/updates/refresh` | admin | update apt's package lists, then list the pending upgrades again (a task) |
 | `POST` | `/api/system/updates/apply` | admin, session only | upgrade every pending package, or only the security updates (`{"security_only": true}`) (a task) |
 | `POST` | `/api/system/reboot` | admin, session only | reboot the server; 409 while a task a restart would cut is running |
+| `GET` | `/api/system/reboot` | global | the reboot planned for later: `planned` is null, or its time, who planned it and what it waits for |
+| `PUT` | `/api/system/reboot/plan` | admin, session only | plan one reboot within 30 days (`{"at": "2026-12-28T03:00:00Z"}`), in place of the one there was |
+| `DELETE` | `/api/system/reboot/plan` | admin, session only | cancel the planned reboot |
 | `GET` | `/api/logs` | global | the last lines of a server log |
 | `GET` | `/api/firewall` | global | the firewall's rules |
 | `POST` | `/api/firewall/rule` | admin, session only | add a firewall rule or take one away |

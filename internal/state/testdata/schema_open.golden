@@ -150,6 +150,8 @@ table metric_samples on metric_samples
   create table metric_samples(id integer primary key autoincrement,cpu_headroom_pct integer not null,mem_headroom_pct integer not null,disk_headroom_pct integer not null,load1 real not null,sampled_at text not null)
 table panel_settings on panel_settings
   create table panel_settings(id integer primary key check(id=1),acme_email text not null default '',panel_domain text not null default '',probe_target text not null default '',backup_repository text not null default '',backup_s3_access_key text not null default '',backup_s3_region text not null default '',require_2fa_admin integer not null default 0,update_check integer not null default 1,update_channel text not null default 'stable' check(update_channel in('stable','beta')),vulnerability_check integer not null default 1,malware_scan integer not null default 0,mail text not null default '{}',require_2fa_all integer not null default 0,mcp_enabled integer not null default 0,functions_domain text not null default '',functions_migration text not null default '')
+table planned_reboot on planned_reboot
+  create table planned_reboot(id integer primary key check(id=1),at text not null,planned_by text not null,state text not null check(state in('planned','waiting','asked','skipped')),reason text not null default '',detail text not null default '',changed_at text not null)
 table schedule_state on schedule_state
   create table schedule_state(key text primary key,last_run text not null)
 table schema_migrations on schema_migrations
@@ -460,6 +462,15 @@ columns of panel_settings
   14 | mcp_enabled | INTEGER | 1 | 0 | 0
   15 | functions_domain | TEXT | 1 | '' | 0
   16 | functions_migration | TEXT | 1 | '' | 0
+
+columns of planned_reboot
+  0 | id | INTEGER | 0 | - | 1
+  1 | at | TEXT | 1 | - | 0
+  2 | planned_by | TEXT | 1 | - | 0
+  3 | state | TEXT | 1 | - | 0
+  4 | reason | TEXT | 1 | '' | 0
+  5 | detail | TEXT | 1 | '' | 0
+  6 | changed_at | TEXT | 1 | - | 0
 
 columns of schedule_state
   0 | key | TEXT | 0 | - | 1

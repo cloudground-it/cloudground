@@ -121,7 +121,8 @@
       "uptime": "Erreichbarkeit",
       "usage": "Ressourcen",
       "vulnerability": "Sicherheitslücke",
-      "malware": "Schadsoftware"
+      "malware": "Schadsoftware",
+      "reboot": "Neustart"
     },
     "more": "und {n} weitere unter Warnungen (Glocke oben rechts)",
     "dismiss": "Archivieren",
@@ -277,7 +278,20 @@
     "stuckHint": "Er antwortet zwei Minuten nach der Anfrage immer noch. Per SSH zeigt „journalctl -u cloudground-reboot“ den Grund.",
     "slow": "Der Server antwortet nicht",
     "slowHint": "Seit dem Neustart sind fünf Minuten vergangen. Die Konsole deines Anbieters zeigt, was der Server gerade tut. Diese Seite wartet weiter.",
-    "close": "Schließen"
+    "close": "Schließen",
+    "now": "Jetzt neu starten",
+    "planLabel": "Zu einer festen Zeit neu starten",
+    "planHelp": "In deiner Zeitzone. Läuft dann noch eine Aufgabe, wartet der Neustart bis zu einer Stunde auf sie.",
+    "plan": "Planen",
+    "planTitle": "Server neu starten: {when}?",
+    "planConfirm": "Die Websites und dieses Panel sind währenddessen offline. Bis dahin kannst du den Neustart abbrechen.",
+    "planDone": "Neustart geplant",
+    "plannedFor": "Der Server startet neu: {when}",
+    "plannedBy": "Geplant von {who}.",
+    "waitingFor": "Wartet: {what}.",
+    "cancel": "Neustart abbrechen",
+    "cancelled": "Neustart abgebrochen",
+    "open": "Neustart öffnen"
   },
   "mail": {
     "title": "E-Mail",

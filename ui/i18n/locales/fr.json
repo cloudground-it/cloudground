@@ -121,7 +121,8 @@
       "uptime": "Disponibilité",
       "usage": "Ressources",
       "vulnerability": "Vulnérabilité",
-      "malware": "Logiciel malveillant"
+      "malware": "Logiciel malveillant",
+      "reboot": "Redémarrage"
     },
     "more": "et {n} de plus dans le panneau Alertes (cloche, en haut à droite)",
     "dismiss": "Archiver",
@@ -277,7 +278,20 @@
     "stuckHint": "Il répond encore, deux minutes après la demande. En SSH, « journalctl -u cloudground-reboot » dit pourquoi.",
     "slow": "Le serveur ne répond pas",
     "slowHint": "Cinq minutes se sont écoulées depuis le redémarrage. La console de votre hébergeur montre ce que fait le serveur. Cette page continue d’attendre.",
-    "close": "Fermer"
+    "close": "Fermer",
+    "now": "Redémarrer maintenant",
+    "planLabel": "Redémarrer à une heure choisie",
+    "planHelp": "Dans votre fuseau horaire. Une tâche en cours à ce moment-là est attendue jusqu’à une heure.",
+    "plan": "Programmer",
+    "planTitle": "Redémarrer le serveur {when} ?",
+    "planConfirm": "Les sites et ce panneau sont indisponibles pendant le redémarrage. Vous pouvez l’annuler d’ici là.",
+    "planDone": "Redémarrage programmé",
+    "plannedFor": "Le serveur redémarre {when}",
+    "plannedBy": "Programmé par {who}.",
+    "waitingFor": "En attente : {what}.",
+    "cancel": "Annuler le redémarrage",
+    "cancelled": "Redémarrage annulé",
+    "open": "Voir le redémarrage"
   },
   "mail": {
     "title": "E-mail",

@@ -30,7 +30,7 @@ import (
 type Alert struct {
 	ID      string `json:"id"`
 	Level   string `json:"level"` // warning | error
-	Kind    string `json:"kind"`  // certificate | task | service | drift | deploy | uptime | usage | vulnerability | malware
+	Kind    string `json:"kind"`  // certificate | task | service | drift | deploy | uptime | usage | vulnerability | malware | functions | reboot
 	SiteID  int64  `json:"site_id,omitempty"`
 	Site    string `json:"site,omitempty"`
 	Message string `json:"message"`
@@ -254,6 +254,9 @@ func (s *Server) evaluateAlertsAt(ctx context.Context, now time.Time) error {
 	if ps, err := s.Store.PanelSettings(); keep(err, "alerts: PanelSettings") {
 		keep(s.Store.SyncAlerts("functions", functionsConditions(ps)), "SyncAlerts functions")
 	}
+	if p, ok, err := s.Store.PlannedReboot(); keep(err, "alerts: PlannedReboot") {
+		keep(s.Store.SyncAlerts("reboot", rebootConditions(p, ok, now)), "SyncAlerts reboot")
+	}
 	if noted, err := s.Store.NotedDeployments(); keep(err, "alerts: NotedDeployments") {
 		keep(s.Store.SyncAlerts("deploy", deployConditions(noted)), "SyncAlerts deploy")
 	}
@@ -352,6 +355,12 @@ func alertMessage(a state.Alert, lang string) string {
 	}
 	if kind := alertTaskKind(a); kind != "" {
 		args[0] = i18n.TaskName(lang, kind)
+	}
+	switch {
+	case t.Key == "alert.rebootTask" && len(args) == 2:
+		args[1] = rebootReason(rebootByTask, t.Args[1], lang)
+	case t.Key == "alert.rebootHeld" && len(args) == 2:
+		args[1] = rebootReason(rebootByAgent, t.Args[1], lang)
 	}
 	if t.Counted {
 		return i18n.N(lang, t.Key, t.Count, args...)

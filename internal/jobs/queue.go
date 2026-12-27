@@ -80,7 +80,10 @@ type Queue struct {
 	waiters  map[int64][]chan struct{}
 	started  bool
 	draining bool
-	wg       sync.WaitGroup // running jobs
+	// holdBackground: a planned reboot waits; no background job that would
+	// hold it off starts (HoldBackground).
+	holdBackground bool
+	wg             sync.WaitGroup // running jobs
 
 	kick chan struct{}
 	stop chan struct{}
@@ -366,6 +369,9 @@ func (q *Queue) dispatch() {
 	reserved, fromBackground := map[string]bool{}, map[string]bool{}
 	for _, j := range queued {
 		if j.NotBefore != nil && now.Before(*j.NotBefore) {
+			continue
+		}
+		if q.holdBackground && j.Background && q.holdsReboot(j.Kind) {
 			continue
 		}
 		kind := q.kinds[j.Kind]

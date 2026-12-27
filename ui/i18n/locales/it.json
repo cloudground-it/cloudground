@@ -121,7 +121,8 @@
       "uptime": "Disponibilità",
       "usage": "Risorse",
       "vulnerability": "Vulnerabilità",
-      "malware": "Malware"
+      "malware": "Malware",
+      "reboot": "Riavvio"
     },
     "more": "e altri {n} nel pannello Avvisi (campanella in alto)",
     "dismiss": "Archivia",
@@ -277,7 +278,20 @@
     "stuckHint": "Risponde ancora, due minuti dopo la richiesta. Via SSH, «journalctl -u cloudground-reboot» dice perché.",
     "slow": "Il server non risponde",
     "slowHint": "Sono passati cinque minuti dal riavvio. La console del tuo provider mostra cosa sta facendo il server. Questa pagina continua ad aspettare.",
-    "close": "Chiudi"
+    "close": "Chiudi",
+    "now": "Riavvia ora",
+    "planLabel": "Riavvia a un orario scelto",
+    "planHelp": "Nel tuo fuso orario. Se a quell’ora è in corso un’attività, il riavvio la aspetta fino a un’ora.",
+    "plan": "Programma",
+    "planTitle": "Riavviare il server {when}?",
+    "planConfirm": "I siti e questo pannello non rispondono mentre si riavvia. Fino ad allora puoi annullarlo.",
+    "planDone": "Riavvio programmato",
+    "plannedFor": "Il server si riavvia {when}",
+    "plannedBy": "Programmato da {who}.",
+    "waitingFor": "In attesa: {what}.",
+    "cancel": "Annulla il riavvio",
+    "cancelled": "Riavvio annullato",
+    "open": "Apri il riavvio"
   },
   "mail": {
     "title": "Email",

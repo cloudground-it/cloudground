@@ -27,6 +27,26 @@ func BlocksPanelChange(kind string) bool {
 // run again by itself after a restart, beside those that hold off a panel
 // change.
 func (q *Queue) HoldsReboot(kind string) bool {
-	k, ok := q.Kind(kind)
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.holdsReboot(kind)
+}
+
+func (q *Queue) holdsReboot(kind string) bool {
+	k, ok := q.kinds[kind]
 	return !ok || !k.resumable() || BlocksPanelChange(kind)
+}
+
+// HoldBackground keeps the scheduler's jobs that would hold off a reboot in
+// the queue while one waits (SPEC §3.7), or lets them go again. Without it a
+// night's backups, one after another, would hold off a reboot planned for
+// that night until it is skipped.
+func (q *Queue) HoldBackground(hold bool) {
+	q.mu.Lock()
+	changed := q.holdBackground != hold
+	q.holdBackground = hold
+	q.mu.Unlock()
+	if changed && !hold {
+		q.wake()
+	}
 }

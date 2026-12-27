@@ -52,8 +52,9 @@ async function upgrade(securityOnly: boolean) {
   if (ok) await run(() => api.post('/api/system/updates/apply', { security_only: securityOnly }), t('osupdates.applyStarted'))
 }
 const { busy: rebooting, reboot } = useReboot()
+const rebootSection = useTemplateRef<{ refresh: () => Promise<void> }>('rebootSection')
 async function rebootServer() {
-  if (await reboot()) await Promise.all([refresh(), refreshUpdates()])
+  if (await reboot()) await Promise.all([refresh(), refreshUpdates(), rebootSection.value?.refresh()])
 }
 const updateColumns = computed<TableColumn<PendingUpdate>[]>(() => [
   { accessorKey: 'name', header: t('osupdates.col.package') },
@@ -177,7 +178,7 @@ const columns = computed<TableColumn<ServiceInfo>[]>(() => [
 
         <ServerRuntimes v-if="isAdmin" />
 
-        <ServerReboot v-if="isAdmin" :busy="rebooting" @reboot="rebootServer" />
+        <ServerReboot v-if="isAdmin" ref="rebootSection" :busy="rebooting" @reboot="rebootServer" />
       </UContainer>
     </template>
   </UDashboardPanel>

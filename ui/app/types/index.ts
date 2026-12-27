@@ -162,6 +162,11 @@ export interface SystemStatus {
   disk_headroom_pct: number
 }
 
+/** GET /api/system/reboot: the one reboot planned for later. */
+export interface RebootPlan {
+  planned: { at: string, by: string, waiting_for?: string } | null
+}
+
 export interface MetricSample {
   cpu_headroom_pct: number
   mem_headroom_pct: number

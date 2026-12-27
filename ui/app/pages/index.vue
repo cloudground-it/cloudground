@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Alert, DriftEvent, MetricSample, ServiceInfo, Site, SystemStatus, UpdateStatus } from '~/types'
+import type { Alert, DriftEvent, MetricSample, RebootPlan, ServiceInfo, Site, SystemStatus, UpdateStatus } from '~/types'
 import type { ScopeSeries } from '~/types/scope'
 
 const { t, locale } = useI18n()
@@ -47,6 +47,11 @@ const { data: update } = useLoad(() => api.get<UpdateStatus>('/api/system/update
 const { data: osUpdates } = useLoad(() => isOperator.value
   ? Promise.resolve(null)
   : api.get<{ security: number, reboot_required: boolean }>('/api/system/updates').catch(() => null))
+
+const { data: rebootPlan } = useLoad(() => isOperator.value
+  ? Promise.resolve(null)
+  : api.get<RebootPlan>('/api/system/reboot').catch(() => null))
+const plannedReboot = computed(() => rebootPlan.value?.planned ?? null)
 
 const updatedAt = ref(Date.now())
 watch([status, sites], () => { updatedAt.value = Date.now() })
@@ -162,7 +167,16 @@ function startUpdate() {
         />
 
         <UAlert
-          v-if="osUpdates && (osUpdates.reboot_required || osUpdates.security)"
+          v-if="plannedReboot"
+          color="info"
+          variant="subtle"
+          icon="i-cg-clock"
+          :title="t('reboot.plannedFor', { when: fmtMoment(plannedReboot.at, locale) })"
+          :description="plannedReboot.waiting_for ? t('reboot.waitingFor', { what: plannedReboot.waiting_for }) : t('reboot.hint')"
+          :actions="isAdmin ? [{ label: t('reboot.open'), to: '/services#reboot', color: 'neutral' as const, variant: 'outline' as const, size: 'sm' as const }] : []"
+        />
+        <UAlert
+          v-else-if="osUpdates && (osUpdates.reboot_required || osUpdates.security)"
           color="warning"
           variant="subtle"
           icon="i-cg-refresh"

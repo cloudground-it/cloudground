@@ -149,15 +149,16 @@ a box on which it was interrupted is put back by stopping the API, putting back 
 `cg-e2e-r66-*` folder the section left in `/tmp` (`state/`), and installing your build again
 (`CLOUDGROUND_LOCAL_BUILD=…`) after removing `/var/lib/cloudground-agent/highest-release`.
 
-A reboot (#252) ends a run on the box, so it is checked from another machine, on a box with nothing
+A reboot (#252, #253) ends a run on the box, so it is checked from another machine, on a box with nothing
 else running:
 
 ```sh
 scripts/e2e-reboot.sh root@<public-ip>
 ```
 
-It asks for the reboot through the panel and checks that the boot ID changed, that every service
-that ran before runs again, that the session still signs in and that the audit log has it.
+It reboots the box twice through the panel, at once and then planned a minute ahead, and checks
+each time that the boot ID changed, that every service that ran before runs again and that the
+session still signs in.
 
 `cgctl uninstall` is not run on the box (it would take the suite's server apart): its check is the
 container run of `make docker-install-test`, install, uninstall and install again
