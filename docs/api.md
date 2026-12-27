@@ -591,6 +591,7 @@ session (an API token gets 403); an operator adds `"sftp"` keys to its sites.
 | `GET` | `/api/system/updates` | global | the server's pending package upgrades, security first, and whether it needs a reboot |
 | `POST` | `/api/system/updates/refresh` | admin | update apt's package lists, then list the pending upgrades again (a task) |
 | `POST` | `/api/system/updates/apply` | admin, session only | upgrade every pending package, or only the security updates (`{"security_only": true}`) (a task) |
+| `POST` | `/api/system/reboot` | admin, session only | reboot the server; 409 while a task a restart would cut is running |
 | `GET` | `/api/logs` | global | the last lines of a server log |
 | `GET` | `/api/firewall` | global | the firewall's rules |
 | `POST` | `/api/firewall/rule` | admin, session only | add a firewall rule or take one away |

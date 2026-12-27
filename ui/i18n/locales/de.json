@@ -256,6 +256,29 @@
       "origin": "Quelle"
     }
   },
+  "reboot": {
+    "title": "Server neu starten",
+    "hint": "Die Websites und dieses Panel sind offline, solange der Server neu startet.",
+    "action": "Server neu starten",
+    "confirmTitle": "Server neu starten?",
+    "confirmHint": "Die Websites und dieses Panel sind offline, bis der Server wieder da ist.",
+    "refused": "Der Server wurde nicht neu gestartet",
+    "heldBy": "„{task}“ läuft gerade. Starte neu, sobald das beendet ist.",
+    "stopping": "Der Server fährt herunter",
+    "stoppingHint": "Diese Seite wartet, bis er wieder da ist.",
+    "down": "Der Server startet neu",
+    "downHint": "Diese Seite wartet, bis er wieder da ist.",
+    "starting": "Der Server ist wieder da",
+    "startingHint": "Seine Dienste starten.",
+    "done": "Der Server wurde neu gestartet",
+    "doneHint": "Alle Dienste laufen.",
+    "notRunning": "Nicht aktiv: {list}.",
+    "stuck": "Der Server hat nicht neu gestartet",
+    "stuckHint": "Er antwortet zwei Minuten nach der Anfrage immer noch. Per SSH zeigt „journalctl -u cloudground-reboot“ den Grund.",
+    "slow": "Der Server antwortet nicht",
+    "slowHint": "Seit dem Neustart sind fünf Minuten vergangen. Die Konsole deines Anbieters zeigt, was der Server gerade tut. Diese Seite wartet weiter.",
+    "close": "Schließen"
+  },
   "mail": {
     "title": "E-Mail",
     "serverHint": "Das SMTP-Relay, über das die E-Mails der Websites und die Warnungen per E-Mail gehen: das deines Anbieters, Amazon SES, Postmark oder der Server eines Postfachs. Sein Passwort bleibt im Panel.",

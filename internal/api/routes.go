@@ -561,6 +561,8 @@ func (s *Server) routeTable() []route {
 			Section: secServer, Doc: "update apt's package lists, then list the pending upgrades again (a task)"},
 		{Method: post, Path: "/api/system/updates/apply", Policy: policyAdmin, SessionOnly: true, MaxBody: smallBody, Handle: s.handleApplyUpdates,
 			Section: secServer, Doc: "upgrade every pending package, or only the security updates (`{\"security_only\": true}`) (a task)"},
+		{Method: post, Path: "/api/system/reboot", Policy: policyAdmin, SessionOnly: true, Handle: s.handleReboot,
+			Section: secServer, Doc: "reboot the server; 409 while a task a restart would cut is running"},
 		{Method: get, Path: "/api/logs", Policy: policyGlobal, Handle: plain(s.handleReadLog),
 			Section: secServer, Doc: "the last lines of a server log"},
 		{Method: get, Path: "/api/firewall", Policy: policyGlobal, Handle: plain(s.handleFirewallStatus),

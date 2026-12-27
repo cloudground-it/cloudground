@@ -23,6 +23,7 @@ func (o *Ops) SystemStatus(ctx context.Context) (rpc.SystemStatusResult, error) 
 		DiskTotalMB:     f.DiskTotalMB,
 		DiskFreeMB:      f.DiskFreeMB,
 		UptimeSeconds:   f.UptimeSeconds,
+		BootID:          o.bootID(),
 		AgentVersion:    version.Version,
 		CPUHeadroomPct:  cpuHeadroom(f.Load1, f.CPUCount),
 		MemHeadroomPct:  sysprobe.HeadroomPct(f.MemAvailableMB, f.MemTotalMB),

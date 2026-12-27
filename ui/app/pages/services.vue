@@ -36,7 +36,7 @@ async function restart(s: ServiceInfo) {
 }
 
 // Ubuntu's own updates (#27): the agent lists them, security first, and
-// upgrades them; the panel only says when a reboot is needed.
+// upgrades them. A reboot they need is a person's to start.
 interface PendingUpdate { name: string, from?: string, to: string, origin?: string, security?: boolean, new?: boolean }
 interface SystemUpdates { packages: PendingUpdate[], security: number, reboot_required: boolean, reboot_packages?: string[], lists_updated_at?: string, checked_at: string }
 const { data: updates, error: updatesError, refresh: refreshUpdates } = useLoad(() => api.get<SystemUpdates>('/api/system/updates'))
@@ -50,6 +50,10 @@ async function upgrade(securityOnly: boolean) {
     confirmLabel: securityOnly ? t('osupdates.applySecurity') : t('osupdates.applyAll')
   })
   if (ok) await run(() => api.post('/api/system/updates/apply', { security_only: securityOnly }), t('osupdates.applyStarted'))
+}
+const { busy: rebooting, reboot } = useReboot()
+async function rebootServer() {
+  if (await reboot()) await Promise.all([refresh(), refreshUpdates()])
 }
 const updateColumns = computed<TableColumn<PendingUpdate>[]>(() => [
   { accessorKey: 'name', header: t('osupdates.col.package') },
@@ -143,6 +147,7 @@ const columns = computed<TableColumn<ServiceInfo>[]>(() => [
               icon="i-cg-refresh"
               :title="t('osupdates.rebootNeeded')"
               :description="updates?.reboot_packages?.length ? t('osupdates.rebootFor', { list: updates.reboot_packages.join(', ') }) : t('osupdates.rebootHint')"
+              :actions="isAdmin ? [{ label: t('reboot.action'), loading: rebooting, color: 'primary', variant: 'solid', size: 'sm', onClick: rebootServer }] : []"
             />
           </div>
           <UTable :data="updates?.packages ?? []" :columns="updateColumns" :empty="t('osupdates.none')">
@@ -171,6 +176,8 @@ const columns = computed<TableColumn<ServiceInfo>[]>(() => [
         </PanelSection>
 
         <ServerRuntimes v-if="isAdmin" />
+
+        <ServerReboot v-if="isAdmin" :busy="rebooting" @reboot="rebootServer" />
       </UContainer>
     </template>
   </UDashboardPanel>

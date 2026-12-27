@@ -52,6 +52,9 @@ var catalogue = map[string]map[string]string{
 		"migration.tooLargeRatio": "L'archivio si espande oltre %s, %s volte la sua dimensione compressa, il limite. Un amministratore può alzare il limite di espansione nel modulo di migrazione, fino a %s volte.",
 		"migration.tooLargeSize":  "L'archivio si espande oltre %s, il massimo che una migrazione può estrarre.",
 		"migration.tooLargeDisk":  "L'archivio si espande oltre %s, lo spazio libero su disco a disposizione (%s restano sempre liberi). Libera spazio su disco e riprova.",
+		"reboot.packages":         "si stanno installando dei pacchetti",
+		"reboot.update":           "si sta aggiornando il pannello",
+		"reboot.already":          "il server si sta già riavviando",
 	},
 	"en": {
 		"alert.level.error":       "ERROR",
@@ -85,6 +88,9 @@ var catalogue = map[string]map[string]string{
 		"migration.tooLargeRatio": "The archive expands to more than %s, %s times its compressed size, the limit. An administrator can raise the expansion limit in the migration form, up to %s times.",
 		"migration.tooLargeSize":  "The archive expands to more than %s, the most a migration may unpack.",
 		"migration.tooLargeDisk":  "The archive expands to more than %s, the free disk space for it (%s is kept free). Free some disk space and try again.",
+		"reboot.packages":         "packages are being installed",
+		"reboot.update":           "the panel is being updated",
+		"reboot.already":          "the server is already rebooting",
 	},
 	"fr": {
 		"alert.level.error":       "ERREUR",
@@ -118,6 +124,9 @@ var catalogue = map[string]map[string]string{
 		"migration.tooLargeRatio": "L’archive dépasse %s une fois décompressée, soit %s fois sa taille compressée, la limite. Un administrateur peut relever la limite d’expansion dans le formulaire de migration, jusqu’à %s fois.",
 		"migration.tooLargeSize":  "L’archive dépasse %s une fois décompressée, le maximum qu’une migration peut extraire.",
 		"migration.tooLargeDisk":  "L’archive dépasse %s une fois décompressée, l’espace disque libre disponible (%s restent toujours libres). Libérez de l’espace disque et réessayez.",
+		"reboot.packages":         "des paquets sont en cours d'installation",
+		"reboot.update":           "le panneau est en cours de mise à jour",
+		"reboot.already":          "le serveur redémarre déjà",
 	},
 	"es": {
 		"alert.level.error":       "ERROR",
@@ -151,6 +160,9 @@ var catalogue = map[string]map[string]string{
 		"migration.tooLargeRatio": "El archivo se expande a más de %s, %s veces su tamaño comprimido, el límite. Un administrador puede aumentar el límite de expansión en el formulario de migración, hasta %s veces.",
 		"migration.tooLargeSize":  "El archivo se expande a más de %s, el máximo que una migración puede extraer.",
 		"migration.tooLargeDisk":  "El archivo se expande a más de %s, el espacio libre en disco disponible (%s se mantienen libres). Libera espacio en disco y vuelve a intentarlo.",
+		"reboot.packages":         "se están instalando paquetes",
+		"reboot.update":           "el panel se está actualizando",
+		"reboot.already":          "el servidor ya se está reiniciando",
 	},
 	"de": {
 		"alert.level.error":       "FEHLER",
@@ -184,6 +196,9 @@ var catalogue = map[string]map[string]string{
 		"migration.tooLargeRatio": "Das Archiv entpackt sich auf mehr als %s, das %s-Fache seiner komprimierten Größe und damit das Limit. Ein Administrator kann das Expansionslimit im Migrationsformular erhöhen, bis zum %s-Fachen.",
 		"migration.tooLargeSize":  "Das Archiv entpackt sich auf mehr als %s, das Maximum, das eine Migration entpacken darf.",
 		"migration.tooLargeDisk":  "Das Archiv entpackt sich auf mehr als %s, den freien Speicherplatz dafür (%s bleiben immer frei). Gib Speicherplatz frei und versuche es erneut.",
+		"reboot.packages":         "es werden gerade Pakete installiert",
+		"reboot.update":           "das Panel wird gerade aktualisiert",
+		"reboot.already":          "der Server startet bereits neu",
 	},
 }
 

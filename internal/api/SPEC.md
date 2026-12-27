@@ -2962,10 +2962,29 @@ dpkg's own lock waits for anyone else's) and are deduplicated by kind. An
 upgrade is not resumable and holds off a panel update or uninstall (jobs
 SPEC §11): it restarts the services whose packages it upgrades, and cut, it
 leaves dpkg half done. Its last progress line says how many packages were
-upgraded, what is left and whether a reboot is now needed. The panel never
+upgraded, what is left and whether a reboot is now needed. An upgrade never
 reboots the server: "reboot needed" is a notice (the dashboard and the
-services page), and Ubuntu's own daily `apt-get update` and
-unattended-upgrades keep running as they did.
+services page) and the reboot a person's (§7.6), and Ubuntu's own daily
+`apt-get update` and unattended-upgrades keep running as they did.
+
+### 7.6 Reboot (#252, `server_reboot.go`)
+
+`POST /api/system/reboot` (`admin`, sessions only: neither an API token nor
+the MCP server can take every site down) asks the agent to reboot the
+server (`Reboot`, ops/system SPEC §8), whether or not one is needed: 202
+`{boot_id}`, the boot that ends. `GET /api/system/status` carries the
+current `boot_id`: once it answers with another one the server has
+restarted, and `GET /api/services` says what is running again.
+
+- A **running** job a restart would cut (`HoldsReboot`, jobs SPEC §11) → 409
+  `{error, task_id, task_name}`, the name in the reader's language. A queued
+  one does not hold it off. The check is the panel's; a job that starts
+  between it and the shutdown is settled as after any restart (jobs SPEC §6).
+- The agent's refusals (packages being installed by anyone, a panel update
+  being applied) → 409, in the reader's language.
+- Audit `server.reboot`, unless the agent refused. It is written after the
+  agent's answer and before this one: the shutdown waits for the requests in
+  flight (the API's drain).
 
 ## 8. Connector purge (R-4.3)
 

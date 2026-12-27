@@ -256,6 +256,29 @@
       "origin": "Origen"
     }
   },
+  "reboot": {
+    "title": "Reiniciar el servidor",
+    "hint": "Los sitios y este panel no responden mientras el servidor se reinicia.",
+    "action": "Reiniciar el servidor",
+    "confirmTitle": "¿Reiniciar el servidor?",
+    "confirmHint": "Los sitios y este panel no responden hasta que el servidor vuelva.",
+    "refused": "El servidor no se ha reiniciado",
+    "heldBy": "«{task}» está en curso. Reinicia cuando termine.",
+    "stopping": "El servidor se está apagando",
+    "stoppingHint": "Esta página espera a que vuelva.",
+    "down": "El servidor se está reiniciando",
+    "downHint": "Esta página espera a que vuelva.",
+    "starting": "El servidor ha vuelto",
+    "startingHint": "Sus servicios se están iniciando.",
+    "done": "El servidor se ha reiniciado",
+    "doneHint": "Todos sus servicios están activos.",
+    "notRunning": "No activos: {list}.",
+    "stuck": "El servidor no se ha reiniciado",
+    "stuckHint": "Sigue respondiendo dos minutos después de la petición. Por SSH, «journalctl -u cloudground-reboot» dice por qué.",
+    "slow": "El servidor no responde",
+    "slowHint": "Han pasado cinco minutos desde el reinicio. La consola de tu proveedor muestra qué está haciendo el servidor. Esta página sigue esperando.",
+    "close": "Cerrar"
+  },
   "mail": {
     "title": "Correo",
     "serverHint": "El relay SMTP por el que salen el correo de los sitios y los avisos por correo: el de tu proveedor, Amazon SES, Postmark o el servidor de un buzón. Su contraseña se queda en el panel.",

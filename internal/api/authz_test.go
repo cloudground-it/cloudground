@@ -165,6 +165,7 @@ var routePolicy = map[string]string{
 	"GET /api/system/updates":                  "global",
 	"POST /api/system/updates/refresh":         "admin",
 	"POST /api/system/updates/apply":           "admin",
+	"POST /api/system/reboot":                  "admin",
 	"GET /api/logs":                            "global",
 	"GET /api/firewall":                        "global",
 	"GET /api/runtimes":                        "admin",

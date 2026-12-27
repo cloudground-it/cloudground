@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 
 	"github.com/cloudground-it/cloudground/internal/agent/host"
+	"github.com/cloudground-it/cloudground/internal/agent/ops/panel"
 	"github.com/cloudground-it/cloudground/internal/agent/ops/system"
 	"github.com/cloudground-it/cloudground/internal/tune"
 )
@@ -29,10 +30,11 @@ func (a *Agent) systemHandlers() *system.Ops {
 			fw = host.NewFirewall(e)
 		}
 		a.systemOps = &system.Ops{
-			Systemd:  a.Systemd,
-			Exec:     e,
-			Firewall: fw,
-			Log:      a.Log,
+			Systemd:     a.Systemd,
+			Exec:        e,
+			Firewall:    fw,
+			Log:         a.Log,
+			UpdateGuard: panel.GuardUnit,
 			Paths: system.Paths{
 				SitesRoot:     a.Paths.SitesRoot,
 				LogRoot:       a.Paths.LogRoot,
