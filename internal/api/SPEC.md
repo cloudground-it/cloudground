@@ -2981,7 +2981,7 @@ restarted, and `GET /api/services` says what is running again.
   one does not hold it off. The check is the panel's; a job that starts
   between it and the shutdown is settled as after any restart (jobs SPEC §6).
 - The agent's refusals (packages being installed by anyone, a panel update
-  being applied) → 409, as §1.7 says.
+  being applied) → 409, in the reader's language.
 - Audit `server.reboot`, unless the agent refused. It is written after the
   agent's answer and before this one: the shutdown waits for the requests in
   flight (the API's drain).

@@ -330,6 +330,9 @@ when `SystemStatus` reports another `BootID`.
    between two packages. A unit still there from a moment before is a
    `conflict` too ("already rebooting").
 
+Each refusal carries a translation key (`reboot.packages`, `reboot.update`,
+`reboot.already`), for the panel to write it in the reader's language.
+
 Nothing is forced: the units stop in their order (the API and the agent
 drain, then MariaDB and nginx stop), each within its own stop timeout. Which
 of the panel's own jobs hold a reboot off is the API's to say

@@ -35,7 +35,8 @@ export function useReboot() {
       const lost = isApiError(e) && !e.data && (e.status === 0 || e.status >= 502)
       if (!bootId || !lost) {
         const task = isApiError(e) && typeof e.data?.task_name === 'string' ? e.data.task_name : ''
-        toast.add({ title: t('reboot.refused'), description: task ? t('reboot.heldBy', { task }) : errorMessage(e), color: 'error', icon: 'i-cg-alert-circle' })
+        const why = errorMessage(e)
+        toast.add({ title: t('reboot.refused'), description: task ? t('reboot.heldBy', { task }) : why.charAt(0).toUpperCase() + why.slice(1), color: 'error', icon: 'i-cg-alert-circle' })
         return false
       }
     } finally {

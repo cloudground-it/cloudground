@@ -59,7 +59,7 @@ func (h *harness) serverReboot(t *testing.T) {
 	}
 	audited := reboots()
 	c, b := h.api.post("/api/system/reboot", `{}`)
-	h.assert(t, "#252: no reboot while packages are being installed", c == 409 && strings.Contains(string(b), "packages are being installed"), "#252: HTTP %d %s", c, head(b, 200))
+	h.assert(t, "#252: no reboot while packages are being installed", c == 409 && !strings.Contains(string(b), "task_id"), "#252: HTTP %d %s", c, head(b, 200))
 	h.check(t, "#252: the refused reboot started nothing", h.run("systemctl", "is-active", "cloudground-reboot").Trim(), "inactive")
 	h.check(t, "#252: the refused reboot is not in the audit log", fmt.Sprint(reboots()), fmt.Sprint(audited))
 

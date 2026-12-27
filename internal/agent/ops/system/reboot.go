@@ -42,14 +42,14 @@ func (o *Ops) bootID() string {
 // and the update's guard cannot roll back.
 func (o *Ops) Reboot(ctx context.Context) (rpc.RebootResult, error) {
 	if locked(orDefault(o.Paths.DpkgLock, defaultDpkgLock)) {
-		return rpc.RebootResult{}, agentrpc.Conflict("packages are being installed on this server: reboot once that has finished")
+		return rpc.RebootResult{}, refused("reboot.packages", "packages are being installed on this server: reboot once that has finished")
 	}
 	g, err := o.Systemd.UnitProps(ctx, o.UpdateGuard)
 	if err != nil {
 		return rpc.RebootResult{}, fmt.Errorf("read %s status: %w", o.UpdateGuard, err)
 	}
 	if g.ActiveState == "active" || g.ActiveState == "activating" {
-		return rpc.RebootResult{}, agentrpc.Conflict("a panel update is being applied: reboot once it has finished")
+		return rpc.RebootResult{}, refused("reboot.update", "a panel update is being applied: reboot once it has finished")
 	}
 	id := o.bootID()
 	// systemctl and not reboot.target: it goes through logind, which gives
@@ -57,13 +57,18 @@ func (o *Ops) Reboot(ctx context.Context) (rpc.RebootResult, error) {
 	// In a unit of its own, since the agent is among what the reboot stops.
 	err = o.Systemd.StartTransient(ctx, rebootUnit, "CloudGround: reboot the server", []string{"/usr/bin/systemctl", "reboot"})
 	if errors.Is(err, host.ErrUnitExists) {
-		return rpc.RebootResult{}, agentrpc.Conflict("the server is already rebooting")
+		return rpc.RebootResult{}, refused("reboot.already", "the server is already rebooting")
 	}
 	if err != nil {
 		return rpc.RebootResult{}, fmt.Errorf("start the reboot: %w", err)
 	}
 	o.log().Info("rebooting the server", "boot_id", id)
 	return rpc.RebootResult{BootID: id}, nil
+}
+
+// refused is a conflict the panel can write in the reader's language.
+func refused(key, msg string) error {
+	return &agentrpc.Error{Code: agentrpc.CodeConflict, Message: msg, Key: key}
 }
 
 // locked reports whether another process holds a lock on the file at path,

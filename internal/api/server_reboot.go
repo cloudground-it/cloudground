@@ -54,8 +54,14 @@ func (s *Server) handleReboot(w http.ResponseWriter, r *http.Request, c *call) {
 	// There is time for the audit row: the shutdown waits for the requests
 	// in flight, this one among them. An answer lost on the way is recorded
 	// too, since the server may be on its way down.
-	if agentrpc.CodeOf(err) != agentrpc.CodeConflict {
-		s.audit(c.Actor(), "server.reboot", "server", "")
+	if e := agentrpc.AsError(err); e != nil && e.Code == agentrpc.CodeConflict {
+		msg := e.Message
+		if words, ok := localized(readerLanguage(r, c), e.Key, nil); ok {
+			msg = words
+		}
+		respondErr(w, http.StatusConflict, msg)
+		return
 	}
+	s.audit(c.Actor(), "server.reboot", "server", "")
 	answer(w, http.StatusAccepted, res, err)
 }

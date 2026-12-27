@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/cloudground-it/cloudground/internal/agentrpc"
+	"github.com/cloudground-it/cloudground/internal/i18n"
 	"github.com/cloudground-it/cloudground/internal/rpc"
 	"github.com/cloudground-it/cloudground/internal/state"
 )
@@ -25,8 +27,8 @@ func TestReboot(t *testing.T) {
 	if len(events) == 0 || events[0].Action != "server.reboot" {
 		t.Fatalf("audit %+v", events)
 	}
-	agent.setErr(agentrpc.Reboot.Name(), agentrpc.Conflict("packages are being installed on this server"))
-	if resp, body := c.do("POST", "/api/system/reboot", nil); resp.StatusCode != http.StatusConflict {
+	agent.setErr(agentrpc.Reboot.Name(), &agentrpc.Error{Code: agentrpc.CodeConflict, Message: "in English", Key: "reboot.packages"})
+	if resp, body := c.do("POST", "/api/system/reboot", nil); resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), i18n.T(i18n.Default, "reboot.packages")) {
 		t.Fatalf("refused by the agent = %d %s", resp.StatusCode, body)
 	}
 	if after, _ := s.Store.ListAuditEvents(5); len(after) != len(events) {
