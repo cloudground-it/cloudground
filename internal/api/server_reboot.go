@@ -12,12 +12,21 @@ import (
 // The server's reboot (SPEC.md §7.6, issue #252): a person asks for it, and
 // nothing that a restart would cut may be running.
 
-// rebootHeldView is the 409 of a reboot a running job holds off: which one,
-// for the interface to name in the reader's language.
-type rebootHeldView struct {
+// heldView is the 409 of a reboot or a panel update that a running job holds
+// off: which one, for the interface to name in the reader's language.
+type heldView struct {
 	Error    string `json:"error"`
 	TaskID   int64  `json:"task_id"`
 	TaskName string `json:"task_name"`
+}
+
+// respondHeld refuses what ("reboot", "update") while j runs.
+func respondHeld(w http.ResponseWriter, lang string, j state.Job, what string) {
+	respond(w, http.StatusConflict, heldView{
+		Error:    fmt.Sprintf("task %d (%s) is running: %s once it has finished", j.ID, j.Kind, what),
+		TaskID:   j.ID,
+		TaskName: i18n.TaskName(lang, j.Kind),
+	})
 }
 
 // rebootHold is the oldest running job a reboot would cut, if there is one.
@@ -43,11 +52,7 @@ func (s *Server) handleReboot(w http.ResponseWriter, r *http.Request, c *call) {
 		return
 	}
 	if held {
-		respond(w, http.StatusConflict, rebootHeldView{
-			Error:    fmt.Sprintf("task %d (%s) is running: reboot once it has finished", j.ID, j.Kind),
-			TaskID:   j.ID,
-			TaskName: i18n.TaskName(readerLanguage(r, c), j.Kind),
-		})
+		respondHeld(w, readerLanguage(r, c), j, "reboot")
 		return
 	}
 	res, err := agentrpc.Call(r.Context(), s.Agent, agentrpc.Reboot, agentrpc.None{})

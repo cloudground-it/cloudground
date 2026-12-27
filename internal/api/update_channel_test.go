@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/cloudground-it/cloudground/internal/version"
@@ -33,8 +34,10 @@ func TestUpdateCheckFollowsTheChannel(t *testing.T) {
 	publish("v9.0.0")
 	publish("v9.1.0-beta.1")
 	publish("v8.0.0")
+	var asked atomic.Int32
 	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/releases.atom" {
+			asked.Add(1)
 			var b strings.Builder
 			b.WriteString(`<feed xmlns="http://www.w3.org/2005/Atom">`)
 			for _, tag := range tags {
@@ -90,5 +93,25 @@ func TestUpdateCheckFollowsTheChannel(t *testing.T) {
 	}
 	if ps, _ := s.Store.PanelSettings(); ps.UpdateChannel != "beta" {
 		t.Fatalf("a refused channel changed the setting to %q", ps.UpdateChannel)
+	}
+
+	// With the check off nothing is fetched by itself; an admin's own check
+	// is, once, and its answer stays (#257).
+	if resp, body := c.do("PUT", "/api/settings", map[string]string{"update_channel": "stable", "update_check": "0"}); resp.StatusCode != http.StatusOK {
+		t.Fatalf("turn the check off = %d %s", resp.StatusCode, body)
+	}
+	before := asked.Load()
+	look := func() string {
+		_, body := c.do("GET", "/api/system/update", nil)
+		return string(body)
+	}
+	if got := look(); asked.Load() != before || !strings.Contains(got, `"check_enabled":false`) || strings.Contains(got, `"latest"`) {
+		t.Fatalf("with the check off: %s (%d fetches)", got, asked.Load()-before)
+	}
+	if out := status(); out["check_enabled"] != false || out["latest"] != "v9.0.0" || out["update_available"] != true {
+		t.Fatalf("an admin's own check: %v", out)
+	}
+	if got := look(); asked.Load() != before+1 || !strings.Contains(got, `"latest":"v9.0.0"`) {
+		t.Fatalf("after it: %s (%d fetches)", got, asked.Load()-before)
 	}
 }

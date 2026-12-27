@@ -65,8 +65,7 @@ func TestChangelogAnchorIsGitHubs(t *testing.T) {
 }
 
 // The release check is gentle with the feed: after a failure it backs off,
-// a forced refresh goes out at most once per refreshGap, and while one
-// check runs no other starts.
+// and a forced refresh goes out at most once per refreshGap.
 func TestReleaseCheckBacksOff(t *testing.T) {
 	var requests atomic.Int32
 	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -103,11 +102,66 @@ func TestReleaseCheckBacksOff(t *testing.T) {
 	check(true)
 	expect("a forced refresh after the gap", 2)
 
-	s.updates.mu.Lock()
-	s.updates.busy, s.updates.at = true, time.Time{}
-	s.updates.mu.Unlock()
-	check(true)
-	expect("a check while one is running", 2)
+}
+
+// While a check runs, a look with nothing to show and an asked-for check wait
+// for its answer and start no other; a look with an older answer gets that
+// one at once (#257).
+func TestReleaseCheckRunsOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		old   string
+		force bool
+		want  string
+	}{
+		{"the first look", "", false, "v2.0.0"},
+		{"a check asked for", "v1.0.0", true, "v2.0.0"},
+		{"a look with an older answer", "v1.0.0", false, "v1.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &releaseCheck{tag: tc.old}
+			if tc.old != "" {
+				c.at = time.Now().Add(-2 * goodFor)
+			}
+			started, release := make(chan struct{}), make(chan struct{})
+			first := make(chan struct{})
+			go func() {
+				defer close(first)
+				c.latest(false, func() (string, string) {
+					close(started)
+					<-release
+					return "v2.0.0", ""
+				})
+			}()
+			<-started
+			got := make(chan string, 1)
+			go func() {
+				tag, _, _ := c.latest(tc.force, func() (string, string) {
+					t.Error("a second check went out")
+					return "", ""
+				})
+				got <- tag
+			}()
+			if tc.want == tc.old {
+				if tag := <-got; tag != tc.want {
+					t.Errorf("answered %q, want %q", tag, tc.want)
+				}
+				close(release)
+			} else {
+				select {
+				case tag := <-got:
+					t.Errorf("answered %q before the running check ended", tag)
+					close(release)
+				case <-time.After(50 * time.Millisecond):
+					close(release)
+					if tag := <-got; tag != tc.want {
+						t.Errorf("answered %q, want %q", tag, tc.want)
+					}
+				}
+			}
+			<-first
+		})
+	}
 }
 
 // An update restarts both services: while a restore runs it is refused,
@@ -123,7 +177,7 @@ func TestSelfUpdateWaitsForARunningRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	resp, body := admin.do("POST", "/api/panel/update", map[string]string{})
-	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), "backup.restore") {
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), "backup.restore") || !strings.Contains(string(body), `"task_name":"`) {
 		t.Fatalf("update during a restore = %d %s, want 409 naming the task", resp.StatusCode, body)
 	}
 	if agent.called(agentrpc.SelfUpdate.Name()) {

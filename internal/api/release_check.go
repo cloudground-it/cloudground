@@ -16,7 +16,8 @@ import (
 // (POST /api/panel/update), never automatic. It asks only when someone
 // opens the panel, never on a timer, and fetches a public file without
 // sending anything about the server, which keeps the front page's "no
-// phone-home" honest; update_check = 0 turns it off.
+// phone-home" honest; update_check = 0 leaves only the check an admin asks
+// for.
 
 const (
 	changelogURL = "https://github.com/cloudground-it/cloudground/blob/main/CHANGELOG.md"
@@ -30,15 +31,16 @@ const (
 )
 
 // releaseCheck caches the newest published release. Its lock is never held
-// across the fetch: while one check runs, every other caller gets the
-// cached answer at once.
+// across the fetch: while one check runs, a caller gets the cached answer at
+// once, or waits for that check when there is none yet or it asked for one.
 type releaseCheck struct {
 	mu      sync.Mutex
 	tag     string    // the newest release, "" before a success
 	at      time.Time // when the last check ended
 	failure string    // why the last check failed, "" when it did not
-	busy    bool      // a check is running
 	channel string    // the channel the cached answer is for
+	// running is closed when the check that runs ends, nil when none does.
+	running chan struct{}
 }
 
 // follow makes the cache answer for channel: a cached answer for another
@@ -51,15 +53,31 @@ func (c *releaseCheck) follow(channel string) {
 	}
 }
 
+// cached is the last answer, without a check.
+func (c *releaseCheck) cached() (tag string, at time.Time, failure string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.tag, c.at, c.failure
+}
+
 // latest answers from the cache, checking first when the cached answer is
-// stale (or force asks, at most once per refreshGap) and no check runs.
+// stale (or force asks, at most once per refreshGap) and no check runs. The
+// panel's shell and its page ask at the same moment: without the wait, the
+// second would say there is no newer release while the first finds one.
 func (c *releaseCheck) latest(force bool, fetch func() (string, string)) (tag string, at time.Time, failure string) {
 	c.mu.Lock()
+	if running := c.running; running != nil {
+		if force || c.at.IsZero() {
+			c.mu.Unlock()
+			<-running
+			c.mu.Lock()
+		}
+		defer c.mu.Unlock()
+		return c.tag, c.at, c.failure
+	}
 	age := time.Since(c.at)
 	var stale bool
 	switch {
-	case c.busy:
-		stale = false
 	case force:
 		stale = age >= refreshGap
 	case c.failure != "":
@@ -71,7 +89,8 @@ func (c *releaseCheck) latest(force bool, fetch func() (string, string)) (tag st
 		defer c.mu.Unlock()
 		return c.tag, c.at, c.failure
 	}
-	c.busy = true
+	running := make(chan struct{})
+	c.running = running
 	asked := c.channel
 	c.mu.Unlock()
 
@@ -79,7 +98,8 @@ func (c *releaseCheck) latest(force bool, fetch func() (string, string)) (tag st
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.busy = false
+	c.running = nil
+	close(running)
 	if c.channel != asked {
 		// The channel changed during the fetch: its answer is for the
 		// old one.
@@ -137,15 +157,13 @@ type updateStatus struct {
 	Error     string `json:"error,omitempty"`
 }
 
-// updateStatus is the running version and, unless the check is off or the
-// build has nowhere to check, the newest release. Only an admin's refresh
-// forces a check: anyone else could make the server fetch on every request.
+// updateStatus is the running version and, unless the build has nowhere to
+// check, the newest release. With the check off it is the one an admin's own
+// refresh found, if any. Only an admin's refresh forces a check: anyone else
+// could make the server fetch on every request.
 func (s *Server) updateStatus(refresh bool, role string) updateStatus {
 	out := updateStatus{Current: version.Version, Channel: version.Stable}
 	ps, err := s.Store.PanelSettings()
-	if err == nil && !ps.UpdateCheck {
-		return out
-	}
 	if ch, ok := version.ParseChannel(ps.UpdateChannel); err == nil && ok {
 		out.Channel = ch
 	}
@@ -154,9 +172,13 @@ func (s *Server) updateStatus(refresh bool, role string) updateStatus {
 		out.Error = err.Error()
 		return out
 	}
-	out.Enabled = true
+	out.Enabled = err != nil || ps.UpdateCheck
+	asked := refresh && role == roleAdmin
 	s.updates.follow(channel)
-	tag, at, failure := s.updates.latest(refresh && role == roleAdmin, func() (string, string) { return fetchChannel(channel) })
+	tag, at, failure := s.updates.cached()
+	if out.Enabled || asked {
+		tag, at, failure = s.updates.latest(asked, func() (string, string) { return fetchChannel(channel) })
+	}
 	out.Error, out.Latest = failure, tag
 	if !at.IsZero() {
 		out.CheckedAt = at.UTC().Format(time.RFC3339)
