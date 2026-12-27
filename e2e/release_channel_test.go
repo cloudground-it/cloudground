@@ -44,6 +44,19 @@ func (h *harness) releaseChannel(t *testing.T) {
 	h.check(t, "R-6.3: stable is accepted again", code(h.api.put("/api/settings", map[string]string{"update_channel": "stable"})), "200")
 	h.check(t, "R-6.3: the stable channel is kept", settings()["update_channel"], "stable")
 
+	// With the check off, opening the panel asks no feed: the channel switches
+	// above emptied the cache, so an answer here could only be a new check.
+	check := settings()["update_check"]
+	defer h.api.put("/api/settings", map[string]string{"update_check": check})
+	h.check(t, "R-6.3: turning the update check off is accepted", code(h.api.put("/api/settings", map[string]string{"update_check": "0"})), "200")
+	_, _ = h.api.put("/api/settings", map[string]string{"update_channel": "beta"})
+	_, _ = h.api.get("/api/system/update")
+	_, _ = h.api.put("/api/settings", map[string]string{"update_channel": "stable"})
+	_, b = h.api.get("/api/system/update")
+	h.assert(t, "R-6.3: with the check off nothing is fetched and no update is offered",
+		strings.Contains(string(b), `"check_enabled":false`) && strings.Contains(string(b), `"update_available":false`) && !strings.Contains(string(b), `"checked_at"`),
+		"R-6.3: the update status with the check off: %s", b)
+
 	// A directory with binaries but no signed manifest: the installed cgctl
 	// (version.VerifyRelease, with the keys it was built with) refuses it.
 	dir, err := os.MkdirTemp("", "cg-e2e-r63-")

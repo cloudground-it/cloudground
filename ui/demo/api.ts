@@ -332,7 +332,7 @@ export function createDemo(opts: { now?: number } = {}) {
         { name: 'nginx', unit: 'nginx.service', listed: true, restartable: true }, { name: 'mariadb', unit: 'mariadb.service', listed: true, restartable: true }
       ], sites_root: '/srv/sites', http3: true, time_zone: 'Europe/Rome'
     })],
-    ['GET', /^\/api\/system\/update$/, () => ({ current: 'demo', update_available: false, check_enabled: false, channel: 'stable' })],
+    ['GET', /^\/api\/system\/update$/, () => ({ current: 'demo', latest: 'demo', update_available: false, checked_at: ago(now, 2 * HOUR), check_enabled: true, channel: 'stable' })],
     ['GET', /^\/api\/system\/updates$/, () => ({
       packages: [
         { name: 'openssl', from: '3.0.13-0ubuntu3.4', to: '3.0.13-0ubuntu3.5', origin: 'noble-security', security: true },

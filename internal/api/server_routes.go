@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -248,7 +247,7 @@ func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request, c *cal
 	}
 	for _, j := range active {
 		if j.Status == state.JobRunning && jobs.BlocksPanelChange(j.Kind) {
-			respondErr(w, http.StatusConflict, fmt.Sprintf("task %d (%s) is running: update once it has finished", j.ID, j.Kind))
+			respondHeld(w, readerLanguage(r, c), j, "update")
 			return
 		}
 	}

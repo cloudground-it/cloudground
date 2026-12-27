@@ -183,11 +183,6 @@ async function testRepo() {
 async function panelCert() {
   if (await run(() => api.post('/api/panel/certificate', { domain: panelDomain.value, email: form.value.acme_email }), t('settings.panelCertStarted'))) await load()
 }
-async function selfUpdate() {
-  if (await confirm({ title: t('settings.updateTitle'), description: t('settings.updateHint'), confirmLabel: t('dashboard.updateNow') })) {
-    await run(() => api.post('/api/panel/update', {}), t('dashboard.updateStarted'))
-  }
-}
 </script>
 
 <template>
@@ -405,13 +400,13 @@ async function selfUpdate() {
             </PanelSection>
 
             <PanelSection id="updates" :title="t('settings.updates')" :description="t('settings.updatesHint')" icon="i-cg-download">
+              <PanelUpdateStatus v-if="Object.keys(saved).length" :key="`${saved.update_channel}|${saved.update_check}`" />
               <USwitch v-model="updateCheck" :label="t('settings.updateCheck')" :disabled="!isAdmin" />
               <UFormField :label="t('settings.updateChannel')" :help="t('settings.updateChannelHint')">
                 <USelect v-model="updateChannel" :items="channels" class="w-full sm:w-80" :disabled="!isAdmin" />
               </UFormField>
               <template v-if="isAdmin" #footer>
                 <UButton :label="t('common.save')" :loading="busy" @click="save(['update_check', 'update_channel'])" />
-                <UButton color="neutral" variant="outline" icon="i-cg-refresh" :label="t('dashboard.updateNow')" :disabled="busy" @click="selfUpdate" />
               </template>
             </PanelSection>
           </div>

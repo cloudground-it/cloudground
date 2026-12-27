@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { Alert, DriftEvent, MetricSample, RebootPlan, ServiceInfo, Site, SystemStatus, UpdateStatus } from '~/types'
+import type { Alert, DriftEvent, MetricSample, RebootPlan, ServiceInfo, Site, SystemStatus } from '~/types'
 import type { ScopeSeries } from '~/types/scope'
 
 const { t, locale } = useI18n()
@@ -41,7 +41,7 @@ watch(sitesVersion, refreshSites)
 
 // Checked when someone opens the panel, never on a timer: it is a request to
 // the update server, and installing is the operator's decision.
-const { data: update } = useLoad(() => api.get<UpdateStatus>('/api/system/update'))
+const { status: update, starting: updating, install: startUpdate } = usePanelUpdate()
 // Ubuntu's own updates (#27): a reboot the server waits for, and security
 // updates not installed yet. The services page has the list.
 const { data: osUpdates } = useLoad(() => isOperator.value
@@ -124,10 +124,6 @@ const siteColumns = computed(() => [
 ])
 const updateShown = computed(() => !!update.value?.update_available && isAdmin.value)
 const moodBadge = computed(() => ({ ok: 'success', warn: 'warning', err: 'error' } as const)[mood.value])
-
-function startUpdate() {
-  void run(() => api.post('/api/panel/update', { version: update.value?.latest }), t('dashboard.updateStarted'))
-}
 </script>
 
 <template>
@@ -162,7 +158,7 @@ function startUpdate() {
           :description="t('dashboard.updateRunning', { version: update.current })"
           :actions="[
             ...(update.notes_url ? [{ label: t('dashboard.whatsNew'), to: update.notes_url, target: '_blank', color: 'neutral' as const, variant: 'outline' as const, size: 'sm' as const }] : []),
-            { label: t('dashboard.updateNow'), loading: busy, color: 'primary' as const, variant: 'solid' as const, size: 'sm' as const, onClick: startUpdate }
+            { label: t('dashboard.updateNow'), loading: updating, color: 'primary' as const, variant: 'solid' as const, size: 'sm' as const, onClick: startUpdate }
           ]"
         />
 

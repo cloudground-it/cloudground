@@ -57,7 +57,7 @@ func TestRebootHeldByAJob(t *testing.T) {
 			agent.setResult(agentrpc.Reboot.Name(), rpc.RebootResult{BootID: "boot-1"})
 			id := storeJob(t, s, tc.kind, tc.status)
 			resp, body := c.do("POST", "/api/system/reboot", nil)
-			var v rebootHeldView
+			var v heldView
 			_ = json.Unmarshal(body, &v)
 			if !tc.held {
 				if resp.StatusCode != http.StatusAccepted {

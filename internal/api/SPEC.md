@@ -2794,7 +2794,7 @@ user, from another, out; and `F4b DB Studio`, through a handoff).
 | `POST /api/firewall/rule` | the body is `rpc.FirewallRuleParams` (unknown fields → 400); `FirewallRule` | 200, the agent's map; audit `firewall.rule`, subject `<rule>[ from <from>]` |
 | `POST /api/firewall/enable` | the body is `rpc.FirewallEnableParams`, `{"expect": [...]}`: the `plan` of `GET /api/firewall` the operator was shown (empty → 400); `FirewallEnable` (system SPEC §4: allow every rule of the plan, then `ufw --force enable`; a plan that changed since → 409) | 200, the firewall's status; audit `firewall.enable`, subject `ufw`, detail `allowed <rules>` |
 | `POST /api/panel/certificate {domain, email}` | an empty email takes the settings' ACME e-mail; either still empty → 400 `panel domain and acme email are required`; both are saved in the settings (the renewal sweep uses them); job `panel.certificate`, panel lock: 30 `Requesting certificate for <domain>`, `PanelCert`, 100 `Panel certificate installed — the panel will restart` | 202; audit `panel.certificate` |
-| `POST /api/panel/update {version}` | nothing but the version is accepted (another field → 400): origin and signing key are compiled into the agent. Audit `panel.update` **before** the call, subject the version asked for or `latest` when none (it was empty for the UI's `{}` before R-4.3); `SelfUpdate` with the `update_channel` setting as its channel (R-6.3; 500 `could not read the settings` when it cannot be read). **R-6.5:** while a job of a kind `jobs.BlocksPanelChange` names is `running` (a backup or restore, or a job that cannot resume), 409 `task <id> (<kind>) is running: update once it has finished`, before the audit and without asking the agent | 200, the agent's result; the capabilities cache then expects the agent's restart |
+| `POST /api/panel/update {version}` | nothing but the version is accepted (another field → 400): origin and signing key are compiled into the agent. Audit `panel.update` **before** the call, subject the version asked for or `latest` when none (it was empty for the UI's `{}` before R-4.3); `SelfUpdate` with the `update_channel` setting as its channel (R-6.3; 500 `could not read the settings` when it cannot be read). **R-6.5:** while a job of a kind `jobs.BlocksPanelChange` names is `running` (a backup or restore, or a job that cannot resume), 409 `{error, task_id, task_name}` (`task <id> (<kind>) is running: update once it has finished`; the name in the reader's language), before the audit and without asking the agent | 200, the agent's result; the capabilities cache then expects the agent's restart |
 | `GET /api/system/update[?refresh=1]` | §7.2 | 200 |
 
 The agent calls of these routes run with the request's context (the log
@@ -2834,7 +2834,9 @@ restore it)`, before the event is looked up (§1.2.1); `restore` it may.
 `GET /api/system/update` answers `{current, latest, update_available,
 notes_url, checked_at, check_enabled, channel, error}`; `channel` is the
 `update_channel` setting (R-6.3). With `update_check` off:
-`check_enabled: false` and nothing is fetched. A build without an update
+`check_enabled: false` and nothing is fetched unless an admin asks for it
+(`?refresh=1`, **Check now**, #257): the answer it found is then given to
+everyone, never refreshed by itself. A build without an update
 origin or key: `check_enabled: false`, `error` `this build has no update
 origin compiled in` (or `… no release signing key compiled in`). Otherwise
 the newest release of the channel comes from the release feed and its signed
@@ -2844,8 +2846,10 @@ stable; 15 s timeout; 1 MiB cap), through a cache that is dropped when the
 channel changes (an answer fetched for the old channel is not kept): a good
 answer is kept 6 h, a failure 10 min; `?refresh=1` from an admin forces a
 check at most once a minute (from anyone else it is ignored); while one
-check runs every caller gets the cached answer, and the lock is never held
-across the fetch. Errors are fixed strings: `could not reach the release
+check runs no other starts: a caller gets the cached answer at once, or
+waits for that check when there is no answer yet or it asked for one (the
+panel's shell and the Dashboard ask at the same moment), and the lock is
+never held across the fetch. Errors are fixed strings: `could not reach the release
 feed`, `the release feed has no signature`, `the published release is not
 validly signed`. `notes_url` is the changelog with the heading anchor
 GitHub renders (`v0.2.10` → `#v0210`). The check never installs anything.
