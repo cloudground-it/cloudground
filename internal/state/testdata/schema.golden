@@ -112,6 +112,10 @@ index sqlite_autoindex_user_sites_1 on user_sites
   
 index sqlite_autoindex_users_1 on users
   
+index staging_merges_copy on staging_merges
+  create index staging_merges_copy on staging_merges(copy_id,id)
+index staging_merges_site on staging_merges
+  create index staging_merges_site on staging_merges(site_id,id)
 table alerts on alerts
   create table alerts(id integer primary key autoincrement,key text not null unique,public_id text not null unique,kind text not null,site_id integer references sites(id)on delete cascade,subject text not null default '',level text not null,fingerprint text not null default '',message text not null,text_key text not null default '',text_count integer not null default -1,text_args text not null default '[]',detail_key text not null default '',detail_args text not null default '[]',at text not null default '',raised_at text not null,seen_at text not null,dismissed_at text,notified_at text)
 table api_tokens on api_tokens
@@ -192,6 +196,10 @@ table sites on sites
   create table sites(id integer primary key autoincrement,domain text not null unique,aliases text not null default '[]',type text not null,profile text not null,engine text not null default 'nginx',php_version text not null default '',system_user text not null,root_path text not null,status text not null,staging_of integer not null default 0,config text not null default '{}',created_at text not null,updated_at text not null,desired_generation integer not null default 1,applied_generation integer not null default 0,last_apply_error text not null default '')
 table sqlite_sequence on sqlite_sequence
   create table sqlite_sequence(name,seq)
+table staging_copies on staging_copies
+  create table staging_copies(site_id integer primary key references sites(id)on delete cascade,name text not null,synced_at text not null,changes text not null default '')
+table staging_merges on staging_merges
+  create table staging_merges(id integer primary key autoincrement,site_id integer not null references sites(id)on delete cascade,copy_id integer not null references sites(id)on delete cascade,copy_name text not null,actor text not null,status text not null check(status in('running','done','blocked','failed','undoing','undone')),stage text not null default '',plan text not null,media integer not null default 0,deployment_id integer not null default 0,guard text not null default '',error text not null default '',error_key text not null default '',error_args text not null default '',restored integer not null default 1,kept integer not null default 0,created_at text not null,ended_at text not null default '')
 table totp_import on totp_import
   create table totp_import(user_id integer not null references users(id)on delete cascade,slot text not null check(slot in('active','pending')),secret text not null,primary key(user_id,slot))
 table user_passkeys on user_passkeys
@@ -673,6 +681,37 @@ columns of sites
 columns of sqlite_sequence
   0 | name |  | 0 | - | 0
   1 | seq |  | 0 | - | 0
+
+columns of staging_copies
+  0 | site_id | INTEGER | 0 | - | 1
+  1 | name | TEXT | 1 | - | 0
+  2 | synced_at | TEXT | 1 | - | 0
+  3 | changes | TEXT | 1 | '' | 0
+  fk 0 | 0 | sites | site_id | id | NO ACTION | CASCADE | NONE
+
+columns of staging_merges
+  0 | id | INTEGER | 0 | - | 1
+  1 | site_id | INTEGER | 1 | - | 0
+  2 | copy_id | INTEGER | 1 | - | 0
+  3 | copy_name | TEXT | 1 | - | 0
+  4 | actor | TEXT | 1 | - | 0
+  5 | status | TEXT | 1 | - | 0
+  6 | stage | TEXT | 1 | '' | 0
+  7 | plan | TEXT | 1 | - | 0
+  8 | media | INTEGER | 1 | 0 | 0
+  9 | deployment_id | INTEGER | 1 | 0 | 0
+  10 | guard | TEXT | 1 | '' | 0
+  11 | error | TEXT | 1 | '' | 0
+  12 | error_key | TEXT | 1 | '' | 0
+  13 | error_args | TEXT | 1 | '' | 0
+  14 | restored | INTEGER | 1 | 1 | 0
+  15 | kept | INTEGER | 1 | 0 | 0
+  16 | created_at | TEXT | 1 | - | 0
+  17 | ended_at | TEXT | 1 | '' | 0
+  fk 0 | 0 | sites | copy_id | id | NO ACTION | CASCADE | NONE
+  fk 1 | 0 | sites | site_id | id | NO ACTION | CASCADE | NONE
+  index staging_merges_copy unique=0 origin=c partial=0 on 0:2:copy_id, 1:0:id
+  index staging_merges_site unique=0 origin=c partial=0 on 0:1:site_id, 1:0:id
 
 columns of totp_import
   0 | user_id | INTEGER | 1 | - | 1

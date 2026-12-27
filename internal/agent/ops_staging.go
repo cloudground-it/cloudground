@@ -33,6 +33,8 @@ func (a *Agent) stagingHandlers() *staging.Ops {
 			DB:      a.dbHandlers(),
 			WP:      a.wpHandlers().WP,
 			WorkDir: a.Paths.WorkDir,
+			Records: a.Paths.Staging,
+			Build:   a.releaseHandlers().BuildEdited,
 			Log:     a.log(),
 		}
 	})

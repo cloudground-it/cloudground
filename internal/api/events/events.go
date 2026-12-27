@@ -24,6 +24,7 @@ const (
 	SiteChanged       Type = "site.changed"
 	SiteDeleted       Type = "site.deleted"
 	DeploymentChanged Type = "deployment.changed"
+	StagingChanged    Type = "staging.changed"
 	BackupFinished    Type = "backup.finished"
 	BackupVerified    Type = "backup.verified"
 	BackupRemoved     Type = "backup.removed"

@@ -1,0 +1,66 @@
+{
+  "params": {
+    "full": {
+      "production": "@state.Site",
+      "staging": "@state.Site",
+      "db_password": "DBPassword",
+      "connector_token": "ConnectorToken"
+    },
+    "zero": {
+      "production": "@state.Site",
+      "staging": "@state.Site",
+      "db_password": "",
+      "connector_token": ""
+    }
+  },
+  "result": {
+    "full": {
+      "at": "At",
+      "baseline_at": "BaseAt",
+      "tables_at": "TablesAt",
+      "items": [
+        {
+          "id": "ID",
+          "group": "Group",
+          "name": "Name",
+          "side": "Side",
+          "copy": "Copy",
+          "production": "Production",
+          "versions": {
+            "base": "Base",
+            "copy": "Copy",
+            "production": "Production"
+          },
+          "files": [
+            {
+              "path": "Path",
+              "copy": "Copy",
+              "production": "Production"
+            }
+          ],
+          "files_total": 7,
+          "bytes": 7,
+          "whole": true,
+          "digest": "Digest"
+        }
+      ],
+      "tables": [
+        {
+          "name": "Name",
+          "group": "Group",
+          "side": "Side",
+          "rows_copy": 7,
+          "rows_production": 7,
+          "protected": true,
+          "reason": "Reason"
+        }
+      ],
+      "truncated": true
+    },
+    "zero": {
+      "at": "",
+      "items": null,
+      "tables": null
+    }
+  }
+}

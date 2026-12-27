@@ -133,6 +133,8 @@ const (
 	loadBackup
 	loadDeployment
 	loadCron
+	// loadCopy is a site and the staging copy of it that {copy} names.
+	loadCopy
 	loaderEnd // not a loader: one past the last
 )
 
@@ -147,6 +149,8 @@ func (l loader) noun() string {
 		return "deployment"
 	case loadCron:
 		return "cron job"
+	case loadCopy:
+		return "staging copy"
 	}
 	return ""
 }
@@ -220,6 +224,8 @@ func (rt route) valid() error {
 		return fmt.Errorf("%s: unknown loader", rt.pattern())
 	case rt.Load != loadNone && !strings.Contains(rt.Path, "{id}"):
 		return fmt.Errorf("%s: a loader needs {id}", rt.pattern())
+	case (rt.Load == loadCopy) != strings.Contains(rt.Path, "{copy}"):
+		return fmt.Errorf("%s: loadCopy and {copy} go together", rt.pattern())
 	case rt.Load != loadNone && !rt.Policy.needsSession():
 		return fmt.Errorf("%s: a loader needs a signed-in caller", rt.pattern())
 	case rt.Statements && rt.Load != loadSite && !rt.Policy.studio():
@@ -245,6 +251,8 @@ type call struct {
 	Backup     state.Backup
 	Deployment state.Deployment
 	Cron       state.CronJob
+	// Copy is the staging copy of Site a staging route is about.
+	Copy state.Site
 	// Studio is the Quarry session of a studio route (its Site is the
 	// session's site; User is the panel account of one opened from the
 	// panel).
@@ -527,6 +535,17 @@ func (s *Server) load(l loader, r *http.Request, c *call) (int, string) {
 	}
 	if err == nil && !c.CanAccess(c.Site.ID) {
 		err = state.ErrNotFound
+	}
+	if err == nil && l == loadCopy {
+		// Who may see a site may see its copies: they are asked for by both
+		// numbers, and another site's copy is not found.
+		copyID, perr := strconv.ParseInt(r.PathValue("copy"), 10, 64)
+		if perr != nil || copyID <= 0 {
+			return http.StatusBadRequest, "invalid id"
+		}
+		if c.Copy, err = s.Store.GetSite(copyID); err == nil && c.Copy.StagingOf != c.Site.ID {
+			err = state.ErrNotFound
+		}
 	}
 	if errors.Is(err, state.ErrNotFound) {
 		return http.StatusNotFound, l.noun() + " not found"

@@ -12,14 +12,14 @@ const { busy, run } = useAction()
 
 const id = computed(() => Number(route.params.id))
 const site = ref<Site | null>(null)
-const staging = ref<Site | null>(null)
+const copies = ref<Site[]>([])
 const loadError = ref<string | null>(null)
 
 async function refresh() {
   try {
     const [s, all] = await Promise.all([api.get<Site>(`/api/sites/${id.value}`), api.get<Site[]>('/api/sites')])
     site.value = s
-    staging.value = all.find(x => x.staging_of === s.id) ?? null
+    copies.value = all.filter(x => x.staging_of === s.id)
     loadError.value = null
   } catch (e) {
     // Leave only when the site is really gone; a transient error while
@@ -31,7 +31,7 @@ async function refresh() {
 await refresh()
 watch(id, refresh)
 
-// Reload when this site or its staging copy changes (a status, an applied
+// Reload when this site or one of its staging copies changes (a status, an applied
 // configuration, a staging copy made or removed); every 10 s only while the
 // event stream is down, as before it existed.
 const events = useEvents()
@@ -39,14 +39,14 @@ const events = useEvents()
 // keep the session alive); the first load and the one after an action are not.
 const refreshQuietly = () => inBackground(refresh)
 const refreshSoon = useDebounceFn(refreshQuietly, 250)
-const ours = { types: ['site.'], where: (ev: PanelEvent) => ev.site_id === id.value || ev.site_id === staging.value?.id || ev.data?.staging_of === id.value }
+const ours = { types: ['site.'], where: (ev: PanelEvent) => ev.site_id === id.value || copies.value.some(c => c.id === ev.site_id) || ev.data?.staging_of === id.value }
 events.on((ev) => {
   if (matchesEvent(ours, ev)) void refreshSoon()
 })
 events.onResync(() => void refreshSoon())
 useIntervalFn(refreshQuietly, computed(() => events.down.value ? 10000 : 5 * 60_000))
 
-provide(currentSiteKey, { site: site as Ref<Site>, staging, refresh })
+provide(currentSiteKey, { site: site as Ref<Site>, copies, refresh })
 useHead({ title: () => site.value?.domain ?? t('nav.sites') })
 
 // The tab bar: every tab has an icon. The less frequent tools go under one
@@ -65,7 +65,8 @@ const links = computed(() => {
   if (isWordPress(s)) items.push({ label: 'WordPress', icon: 'i-cg-plug', to: `${base.value}/wordpress` })
   // The malware scan covers every site with files; the vulnerability check WordPress.
   if (s.type !== 'proxy') items.push({ label: t('tabs.security'), icon: 'i-cg-shield-check', to: `${base.value}/security` })
-  if (!s.staging_of) items.push({ label: 'Staging', icon: 'i-cg-staging', to: `${base.value}/staging` })
+  // A copy's tab opens its page among production's copies.
+  items.push({ label: 'Staging', icon: 'i-cg-staging', to: s.staging_of ? `/sites/${s.staging_of}/staging/${s.id}` : `${base.value}/staging` })
   items.push({ label: t('tabs.deployments'), icon: 'i-cg-release', to: `${base.value}/deployments` })
   items.push(
     { label: t('tabs.backups'), icon: 'i-cg-backup', to: `${base.value}/backups` },

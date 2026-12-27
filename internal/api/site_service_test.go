@@ -120,9 +120,6 @@ func TestStagingServiceWithoutACopy(t *testing.T) {
 	if _, err := st.Diff(context.Background(), prod); problemOf(t, err).kind != probNotFound {
 		t.Fatal("diff without a copy")
 	}
-	if _, err := st.Credentials("test", prod); problemOf(t, err).kind != probNotFound {
-		t.Fatal("credentials without a copy")
-	}
 	if _, err := st.Recreate(context.Background(), "test", prod); problemOf(t, err).kind != probNotFound {
 		t.Fatal("recreate without a copy")
 	}
@@ -137,7 +134,7 @@ func TestStagingServiceWithoutACopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stg, _, err := st.Create(context.Background(), "test", prod)
+	stg, _, err := st.Create(context.Background(), "test", prod, newCopy{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,13 +148,13 @@ func TestStagingServiceWithoutACopy(t *testing.T) {
 		t.Fatalf("staging = %+v", stg)
 	}
 	waitForTasks(t, s)
-	if _, _, err := st.Create(context.Background(), "test", prod); problemOf(t, err).kind != probConflict {
+	if _, _, err := st.Create(context.Background(), "test", prod, newCopy{}); problemOf(t, err).kind != probConflict {
 		t.Fatal("a second copy")
 	}
-	if _, _, err := st.Create(context.Background(), "test", stg); problemOf(t, err).kind != probInvalid {
+	if _, _, err := st.Create(context.Background(), "test", stg, newCopy{}); problemOf(t, err).kind != probInvalid {
 		t.Fatal("staging of staging")
 	}
-	cred, err := st.Credentials("test", prod)
+	cred, err := st.Credentials("test", stg)
 	if err != nil || cred.URL != "https://staging.solo.example.com/" || cred.User != "staging" || len(cred.Password) < 15 {
 		t.Fatalf("credentials = %+v %v", cred, err)
 	}

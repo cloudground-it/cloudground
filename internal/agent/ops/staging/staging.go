@@ -50,7 +50,14 @@ type Ops struct {
 	WP      host.WPCLI
 	// WorkDir is root's own scratch directory, for the dumps.
 	WorkDir string
-	Log     *slog.Logger
+	// Records is root's own directory for what a copy matched and what a
+	// merge replaced, one directory per site id (SPEC §7); "" keeps none,
+	// and then nothing can be merged.
+	Records string
+	// Build makes a release of a site from a directory of its own tree,
+	// with a change to it before it is published (ops/release).
+	Build func(ctx context.Context, p rpc.DeployParams, roots []string, edit func(tree *sitefs.Root) error) (rpc.DeployResult, error)
+	Log   *slog.Logger
 }
 
 // Register wires this package's methods into the agent's RPC server.
@@ -59,6 +66,12 @@ func (o *Ops) Register(s *agentrpc.Server) {
 	agentrpc.Handle(s, agentrpc.StagingDiff, o.Diff)
 	agentrpc.Handle(s, agentrpc.StagingTables, o.Tables)
 	agentrpc.Handle(s, agentrpc.SyncStagingDB, o.Push)
+	agentrpc.Handle(s, agentrpc.CompareStaging, o.Compare)
+	agentrpc.Handle(s, agentrpc.PrepareMerge, o.Prepare)
+	agentrpc.Handle(s, agentrpc.ApplyMerge, o.Apply)
+	agentrpc.Handle(s, agentrpc.SettleMerge, o.Settle)
+	agentrpc.Handle(s, agentrpc.UndoMerge, o.Undo)
+	agentrpc.Handle(s, agentrpc.UpdateStaging, o.Update)
 }
 
 // AuthFile is the nginx password file of a password-protected site, in the

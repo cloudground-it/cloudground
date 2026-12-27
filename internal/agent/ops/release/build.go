@@ -52,6 +52,13 @@ func (o *Ops) Deploy(ctx context.Context, p rpc.DeployParams) (rpc.DeployResult,
 // inside one of roots. Migration passes its own scratch directory; the
 // caller holds the site's lock.
 func (o *Ops) Build(ctx context.Context, p rpc.DeployParams, roots []string) (rpc.DeployResult, error) {
+	return o.BuildEdited(ctx, p, roots, nil)
+}
+
+// BuildEdited is Build with a change of the caller's: edit gets the new
+// release's tree while only root can reach it, before it is hashed and
+// published (a staging merge, ops/staging SPEC §9.1).
+func (o *Ops) BuildEdited(ctx context.Context, p rpc.DeployParams, roots []string, edit func(tree *sitefs.Root) error) (rpc.DeployResult, error) {
 	s := p.Site
 	if !site.ValidReleaseID(p.ReleaseID) {
 		return rpc.DeployResult{}, agentrpc.Invalid("invalid release id %q", p.ReleaseID)
@@ -138,6 +145,18 @@ func (o *Ops) Build(ctx context.Context, p rpc.DeployParams, roots []string) (rp
 	// chosen paths taken from the staging copy.
 	if len(p.Overlay) > 0 {
 		if err := o.overlay(r, tree, *p.SourceSite, p.Overlay); err != nil {
+			return rpc.DeployResult{}, err
+		}
+	}
+
+	if edit != nil {
+		to, err := r.Sub(tree)
+		if err != nil {
+			return rpc.DeployResult{}, err
+		}
+		err = edit(to)
+		to.Close()
+		if err != nil {
 			return rpc.DeployResult{}, err
 		}
 	}

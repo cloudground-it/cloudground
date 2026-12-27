@@ -140,6 +140,10 @@ When **Require 2FA for admins** is on, an `admin` account without two-factor aut
   - `PUT /api/db-servers/{id}`: 256 KiB
   - `PUT /api/sites/{id}/git-deploy`: 8 KiB
   - `POST /hooks/git/{hook}`: 1 MiB
+  - `POST /api/sites/{id}/stagings`: 8 KiB
+  - `PATCH /api/sites/{id}/stagings/{copy}`: 8 KiB
+  - `POST /api/sites/{id}/stagings/{copy}/update`: 8 KiB
+  - `POST /api/sites/{id}/stagings/{copy}/merge`: 2 MiB
   - `POST /api/backups/{id}/archive`: 8 KiB
   - `PUT /api/sites/{id}/uptime`: 8 KiB
   - `PUT /api/sites/{id}/mail`: 8 KiB
@@ -374,6 +378,17 @@ curl -sk --cookie cookies https://panel.example.com/api/sites \
 | `POST` | `/api/sites/{id}/git-deploy/key` | manage | make a new deploy key and return its public half; 409 when git deploy was never turned on |
 | `POST` | `/api/sites/{id}/git-deploy/run` | manage | deploy the branch's tip now, as a push would (`202`, `task`, `release_id`, `deployment_id`; `coalesced` when a deploy was already waiting); 409 when git deploy is off |
 | `POST` | `/hooks/git/{hook}` | site token | the git webhook of GitHub, GitLab and Gitea: authenticated by `X-Hub-Signature-256`, `X-Gitea-Signature` or `X-Gitlab-Token`, answers `401` to anything else (an unknown hook and a wrong signature alike) and `429` after too many failures; a push to the site's branch queues a release and its promotion, a ping answers `pong`, anything else is `ignored` |
+| `GET` | `/api/sites/{id}/stagings` | auth | the site's staging copies: `copies` (`id`, `name`, `domain`, `status`, `synced_at`, `disk_bytes`, `changes` as the last comparison counted them, `busy` while a job is at work) and `max`, how many it can have |
+| `POST` | `/api/sites/{id}/stagings` | manage | make one more staging copy: its `name` and the `label` of its address, `staging-<label>.<domain>` (empty: `staging.<domain>`); 409 when that address or the last place is taken |
+| `PATCH` | `/api/sites/{id}/stagings/{copy}` | manage | give a staging copy another `name` |
+| `DELETE` | `/api/sites/{id}/stagings/{copy}` | manage | delete a staging copy; merges made from it can no longer be undone |
+| `GET` | `/api/sites/{id}/stagings/{copy}/credentials` | manage | a staging copy's URL and the user and password protecting it |
+| `GET` | `/api/sites/{id}/stagings/{copy}/compare` | manage | what the copy and production each changed since they last matched (`baseline_at`): `items`, each with the `side` it changed on, its `files` and the `digest` a merge names it with, and the database's `tables`; 409 while the copy is being made, updated or merged |
+| `POST` | `/api/sites/{id}/stagings/{copy}/update` | manage | bring production into the copy: `mode` `keep` (only where the copy changed nothing) or `fresh` (everything, with the copy's domain in `confirm`), and `database` |
+| `GET` | `/api/sites/{id}/stagings/{copy}/merges` | auth | the latest merges of the copy into production: `status`, the `stage` it is at among its `stages`, the `guard` report, why it failed, and whether it can be undone (`undo`: `yes`, `newer`, `expired` or `no`) |
+| `POST` | `/api/sites/{id}/stagings/{copy}/merge` | manage | merge the chosen `items` (each the `id` and `digest` a comparison gave, and the files to `leave`) and `tables` into production, if its measurements on `paths` pass; `confirm` is production's domain when there are tables. Production is checked afterwards and put back if it got worse |
+| `POST` | `/api/sites/{id}/stagings/{copy}/merges/{merge}/force` | manage | ask again for a merge its measurements stopped, whatever they say this time; 409 for any other |
+| `POST` | `/api/sites/{id}/stagings/{copy}/merges/{merge}/undo` | manage | put production back as it was before the merge: its code, uploads and tables; only the newest merge, for 14 days, and refused when production changed since what was merged |
 | `POST` | `/api/sites/{id}/staging` | manage | make a staging copy of the site |
 | `POST` | `/api/sites/{id}/staging/recreate` | manage | delete the staging copy and clone production again |
 | `GET` | `/api/sites/{id}/staging/credentials` | manage | the staging copy's URL and the user and password protecting it |

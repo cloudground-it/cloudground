@@ -364,3 +364,38 @@ var stepPlannedReboot = schemaStep{version: 36, stmts: []string{
 		changed_at TEXT NOT NULL
 	)`,
 }}
+
+// stepStagingCopies adds what a site can have several of since #259: a name
+// for each staging copy, and the merges made from them (api SPEC §3.7). A
+// copy made before gets the name it had in the panel.
+var stepStagingCopies = schemaStep{version: 37, stmts: []string{
+	`CREATE TABLE staging_copies (
+		site_id   INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+		name      TEXT NOT NULL,
+		synced_at TEXT NOT NULL,
+		changes   TEXT NOT NULL DEFAULT ''
+	)`,
+	`INSERT INTO staging_copies (site_id, name, synced_at) SELECT id, 'Staging', created_at FROM sites WHERE staging_of <> 0`,
+	`CREATE TABLE staging_merges (
+		id            INTEGER PRIMARY KEY AUTOINCREMENT,
+		site_id       INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+		copy_id       INTEGER NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
+		copy_name     TEXT NOT NULL,
+		actor         TEXT NOT NULL,
+		status        TEXT NOT NULL CHECK (status IN ('running', 'done', 'blocked', 'failed', 'undoing', 'undone')),
+		stage         TEXT NOT NULL DEFAULT '',
+		plan          TEXT NOT NULL,
+		media         INTEGER NOT NULL DEFAULT 0,
+		deployment_id INTEGER NOT NULL DEFAULT 0,
+		guard         TEXT NOT NULL DEFAULT '',
+		error         TEXT NOT NULL DEFAULT '',
+		error_key     TEXT NOT NULL DEFAULT '',
+		error_args    TEXT NOT NULL DEFAULT '',
+		restored      INTEGER NOT NULL DEFAULT 1,
+		kept          INTEGER NOT NULL DEFAULT 0,
+		created_at    TEXT NOT NULL,
+		ended_at      TEXT NOT NULL DEFAULT ''
+	)`,
+	`CREATE INDEX staging_merges_copy ON staging_merges(copy_id, id)`,
+	`CREATE INDEX staging_merges_site ON staging_merges(site_id, id)`,
+}}

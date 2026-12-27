@@ -145,6 +145,8 @@ var sessionOnly = map[string]bool{
 // backup, a release or a cron job must be checked against the caller.
 func loaderFor(path string) loader {
 	switch {
+	case strings.Contains(path, "/stagings/{copy}"):
+		return loadCopy
 	case strings.HasPrefix(path, "/api/sites/{id}"):
 		return loadSite
 	case strings.HasPrefix(path, "/api/backups/{id}"):
@@ -257,7 +259,7 @@ func TestRoutesComeOnlyFromTheTable(t *testing.T) {
 		if rt.Loopback || rt.Method == "" {
 			continue
 		}
-		path := strings.NewReplacer("{id}", "1", "{name}", "x", "{fingerprint}", "x", "{table}", "x", "{dir}", "x", "{db}", "x").Replace(rt.Path)
+		path := strings.NewReplacer("{id}", "1", "{name}", "x", "{fingerprint}", "x", "{table}", "x", "{dir}", "x", "{db}", "x", "{copy}", "2", "{merge}", "1").Replace(rt.Path)
 		req, _ := http.NewRequest(rt.Method, ls.URL+path, strings.NewReader("{}"))
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := http.DefaultClient.Do(req)
@@ -277,7 +279,7 @@ type fixture struct {
 	s          *Server
 	url        string
 	user       int64 // 0: anonymous
-	own, other struct{ site, backup, deployment, cron int64 }
+	own, other struct{ site, backup, deployment, cron, copy int64 }
 }
 
 func newFixture(t *testing.T, role string) *fixture {
@@ -290,7 +292,7 @@ func newFixture(t *testing.T, role string) *fixture {
 		return nil
 	})
 	f := &fixture{s: s, url: ts.URL}
-	for i, ids := range []*struct{ site, backup, deployment, cron int64 }{&f.own, &f.other} {
+	for i, ids := range []*struct{ site, backup, deployment, cron, copy int64 }{&f.own, &f.other} {
 		domain := fmt.Sprintf("site%d.example.com", i)
 		site, err := s.Store.CreateSite(state.Site{
 			Domain: domain, Type: state.SiteStatic, Profile: state.ProfileBalanced, Engine: state.EngineNginx,
@@ -311,7 +313,15 @@ func newFixture(t *testing.T, role string) *fixture {
 		if err != nil {
 			t.Fatal(err)
 		}
-		*ids = struct{ site, backup, deployment, cron int64 }{site.ID, b.ID, d.ID, j.ID}
+		copyDomain := "staging-new." + domain
+		stg, err := s.Store.CreateSite(state.Site{
+			Domain: copyDomain, Type: state.SiteStatic, Profile: state.ProfileBalanced, Engine: state.EngineNginx,
+			SystemUser: fmt.Sprintf("cg-site-9%d", i+1), RootPath: "/srv/sites/" + copyDomain, Status: state.SiteActive, StagingOf: site.ID,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		*ids = struct{ site, backup, deployment, cron, copy int64 }{site.ID, b.ID, d.ID, j.ID, stg.ID}
 	}
 	hash, _ := hashPassword("unused-password")
 	switch role {
@@ -340,7 +350,7 @@ func (f *fixture) path(rt route, role string) string {
 	}
 	id := "999999"
 	switch rt.Load {
-	case loadSite:
+	case loadSite, loadCopy:
 		id = strconv.FormatInt(ids.site, 10)
 	case loadBackup:
 		id = strconv.FormatInt(ids.backup, 10)
@@ -350,7 +360,8 @@ func (f *fixture) path(rt route, role string) string {
 		id = strconv.FormatInt(ids.cron, 10)
 	}
 	return strings.NewReplacer("{id}", id, "{name}", "nginx", "{fingerprint}", "SHA256:none",
-		"{table}", "wp_options", "{dir}", "exports", "{db}", "site_1").Replace(rt.Path)
+		"{table}", "wp_options", "{dir}", "exports", "{db}", "site_1",
+		"{copy}", strconv.FormatInt(ids.copy, 10), "{merge}", "1").Replace(rt.Path)
 }
 
 // Every row of the table, for every role, is refused exactly as its policy
@@ -516,7 +527,7 @@ func TestRouteTableCrossSiteRules(t *testing.T) {
 			}
 			continue
 		}
-		path := strings.NewReplacer("{id}", "1", "{name}", "x", "{fingerprint}", "x", "{table}", "x", "{dir}", "x", "{db}", "x").Replace(rt.Path)
+		path := strings.NewReplacer("{id}", "1", "{name}", "x", "{fingerprint}", "x", "{table}", "x", "{dir}", "x", "{db}", "x", "{copy}", "2", "{merge}", "1").Replace(rt.Path)
 		for _, hdr := range []map[string]string{{"Sec-Fetch-Site": "same-site"}, {"Origin": "https://staging.example.com"}, {"Origin": "null"}} {
 			code, msg := send(rt.Method, path, "application/json", hdr)
 			if rt.Policy == policyToken || rt.Policy == policyMCP {
@@ -710,6 +721,10 @@ func TestRouteBodyLimitsArePinned(t *testing.T) {
 		"POST /api/system/updates/apply":               smallBody,
 		"PUT /api/system/reboot/plan":                  smallBody,
 		"PUT /api/sites/{id}/mail":                     smallBody,
+		"POST /api/sites/{id}/stagings":                smallBody,
+		"PATCH /api/sites/{id}/stagings/{copy}":        smallBody,
+		"POST /api/sites/{id}/stagings/{copy}/update":  smallBody,
+		"POST /api/sites/{id}/stagings/{copy}/merge":   mergeBody,
 		"POST /api/sites/{id}/mail/test":               smallBody,
 		"POST /api/settings/mail/test":                 smallBody,
 		"PUT /api/sites/{id}/certificate/custom":       certBody,

@@ -480,35 +480,37 @@ func (s *Server) markSiteError(id int64) {
 }
 
 // Delete marks the site deleting and queues its removal, with its staging
-// copy if it is a production site (§3.3).
+// copies if it is a production site (§3.3).
 func (svc siteService) Delete(actor string, target state.Site) (jobs.Task, error) {
 	srv := svc.srv
 	before := target.Status
 	srv.logIfErr(srv.setSiteStatus(target.ID, state.SiteDeleting), "setSiteStatus")
 
-	var stagingID int64
-	if target.StagingOf == 0 {
-		if stg, err := srv.stagingSvc().Of(target); err == nil {
-			stagingID = stg.ID
-		}
+	// A copy asked for from now on is refused: the site is being deleted.
+	copies, err := srv.Store.StagingSitesFor(target.ID)
+	srv.logIfErr(err, "StagingSitesFor")
+	ids := []int64{target.ID}
+	for _, c := range copies {
+		ids = append(ids, c.ID)
 	}
 	task, err := srv.startJob(jobReq{
-		kind: "site.delete", siteID: target.ID, locks: siteLocks(target.ID, stagingID),
+		kind: "site.delete", siteID: target.ID, locks: siteLocks(ids...),
 		dedupKey: "site.delete:" + strconv.FormatInt(target.ID, 10),
-		payload:  deletePayload{PreviousStatus: before, StagingID: stagingID},
+		payload:  deletePayload{PreviousStatus: before},
 	}, func(ctx context.Context, rec state.Site, progress func(int, string)) error {
-		if stagingID != 0 {
-			stg, err := srv.Store.GetSite(stagingID)
-			switch {
-			case errors.Is(err, state.ErrNotFound):
-				// Removed meanwhile: nothing to do for it.
-			case err != nil:
+		// Read again: one may have gone meanwhile.
+		copies, err := srv.Store.StagingSitesFor(rec.ID)
+		if err != nil {
+			return err
+		}
+		for i, stg := range copies {
+			if err := checkpoint(ctx, progress, "removing "+stg.Domain); err != nil {
+				srv.logIfErr(srv.setSiteStatus(rec.ID, before), "setSiteStatus")
 				return err
-			default:
-				progress(15, "Removing staging environment "+stg.Domain)
-				if err := svc.remove(ctx, stg); err != nil {
-					return err
-				}
+			}
+			progress(10+30*i/len(copies), "Removing staging environment "+stg.Domain)
+			if err := svc.remove(ctx, stg); err != nil {
+				return err
 			}
 		}
 		if err := checkpoint(ctx, progress, "removing "+rec.Domain); err != nil {
@@ -538,6 +540,11 @@ func (svc siteService) Delete(actor string, target state.Site) (jobs.Task, error
 // failure leaves the site in error.
 func (svc siteService) remove(ctx context.Context, target state.Site) error {
 	srv := svc.srv
+	if target.StagingOf != 0 {
+		if prod, err := srv.Store.GetSite(target.StagingOf); err == nil {
+			srv.stagingSvc().forgetMerges(ctx, prod, target)
+		}
+	}
 	if err := agentrpc.Into(ctx, srv.Agent, agentrpc.DeleteSite, rpc.SiteRef{Site: target}, nil); err != nil {
 		srv.markSiteError(target.ID)
 		return fmt.Errorf("remove %s: %w", target.Domain, err)

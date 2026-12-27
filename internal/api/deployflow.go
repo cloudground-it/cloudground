@@ -415,6 +415,36 @@ func (s *Server) runSafePush(ctx context.Context, r *jobs.Run) error {
 	return fmt.Errorf("the deployment is already %s", d.Status)
 }
 
+// compare measures staging next to production. Each round requests both
+// sides, in random order, bypassing the page cache, so whatever the machine
+// does lands on both and the verdict rests on the per-round ratio
+// (internal/guard/SPEC.md §4).
+func (sp *safePush) compare(ctx context.Context) (guard.Report, error) {
+	sp.progress(10, "Comparing staging with production (paired, uncached requests)")
+	token, err := sp.s.Store.Secret(state.SiteSecret(sp.stg.ID, state.SiteSecretConnectorToken))
+	if err != nil {
+		return guard.Report{}, err
+	}
+	report, err := sp.engine.Compare(ctx, sp.production,
+		guard.Endpoint{Host: sp.stg.Domain, ProbeKey: guard.ProbeKeyFor(token), InternalKey: sp.stg.InternalKey()},
+		sp.p.Paths, sp.thresholds)
+	if err != nil {
+		return report, fmt.Errorf("performance comparison: %w", err)
+	}
+	return report, nil
+}
+
+// refused logs why the comparison stops the push and is the job's error.
+func (sp *safePush) refused(report guard.Report) error {
+	for _, reason := range report.Reasons {
+		sp.progress(60, reason)
+	}
+	if report.Verdict == guard.VerdictInconclusive {
+		return errors.New("performance guard: inconclusive, the server was not stable enough to measure — promotion refused (retry when the box is quiet, or force to override)")
+	}
+	return fmt.Errorf("performance guard verdict: %s — promotion refused", report.Verdict)
+}
+
 // measure compares staging with production and, when the verdict allows,
 // deploys staging's code. A cancel stops it; production is untouched.
 func (sp *safePush) measure(ctx context.Context) error {
@@ -427,35 +457,19 @@ func (sp *safePush) measure(ctx context.Context) error {
 			return err
 		}
 	}
-	// Each round requests both sides, in random order, bypassing the page
-	// cache, so whatever the machine does lands on both and the verdict
-	// rests on the per-round ratio (internal/guard/SPEC.md §4).
-	sp.progress(10, "Comparing staging with production (paired, uncached requests)")
-	stgToken, err := s.Store.Secret(state.SiteSecret(sp.stg.ID, state.SiteSecretConnectorToken))
-	if err != nil {
-		return s.settleFailed(&sp.d, err)
-	}
-	report, err := sp.engine.Compare(ctx, sp.production,
-		guard.Endpoint{Host: sp.stg.Domain, ProbeKey: guard.ProbeKeyFor(stgToken), InternalKey: sp.stg.InternalKey()},
-		sp.p.Paths, sp.thresholds)
+	report, err := sp.compare(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return s.stop(ctx, &sp.d, sp.progress, "the end of the comparison")
 		}
-		return s.fail(&sp.d, fmt.Errorf("performance comparison: %w", err))
+		return s.fail(&sp.d, err)
 	}
 	sp.progress(55, "Comparing performance")
 	reportJSON, _ := json.Marshal(report)
 	if report.Verdict == guard.VerdictBlock ||
 		(report.Verdict == guard.VerdictWarn || report.Verdict == guard.VerdictInconclusive) && !sp.p.Force {
 		s.logIfErr(s.move(&sp.d, state.DeployBlocked, state.DeploymentUpdate{GuardJSON: string(reportJSON)}), "MoveDeployment")
-		for _, reason := range report.Reasons {
-			sp.progress(60, reason)
-		}
-		if report.Verdict == guard.VerdictInconclusive {
-			return errors.New("performance guard: inconclusive, the server was not stable enough to measure — promotion refused (retry when the box is quiet, or force to override)")
-		}
-		return fmt.Errorf("performance guard verdict: %s — promotion refused", report.Verdict)
+		return sp.refused(report)
 	}
 	// From here production changes: a cancel stops nothing any more, least
 	// of all the verification (cut short, it would roll back).

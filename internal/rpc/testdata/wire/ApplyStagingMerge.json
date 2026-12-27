@@ -1,0 +1,33 @@
+{
+  "params": {
+    "full": {
+      "production": "@state.Site",
+      "staging": "@state.Site",
+      "merge": 7,
+      "release_id": "ReleaseID",
+      "items": [
+        {
+          "id": "ID",
+          "digest": "Digest",
+          "leave": [
+            "Leave"
+          ]
+        }
+      ],
+      "tables": [
+        "Tables"
+      ],
+      "part": "Part",
+      "outcome": "Outcome"
+    },
+    "zero": {
+      "production": "@state.Site",
+      "staging": "@state.Site",
+      "merge": 0
+    }
+  },
+  "result": {
+    "full": {},
+    "zero": {}
+  }
+}

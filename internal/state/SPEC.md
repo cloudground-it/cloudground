@@ -26,6 +26,8 @@ it is derived from the system except the observations named below
 | Panel settings | `panel_settings` | one typed row, `id = 1`; `vulnerability_check` (migration 25, default 1); `malware_scan` (migration 26, default 0); `mail` (migration 29, #77, api SPEC §14), JSON `{relay: {host, port, security, username, from}, alert_emails}`, default `{}` (the relay's password is the secret `mail_password`) |
 | Functions | `functions`, `function_domains`; `panel_settings.functions_domain`, `panel_settings.functions_migration` | migration 35 (#143 v0.9.0, `functions.go`, internal/functions SPEC §1, api SPEC §17): one row per standalone function (`id`, `name` UNIQUE, `runtime`, `version`, `memory_mb`, `timeout_sec`, `schedule`, `env` JSON object, `secrets` JSON list of names, `auth` `public` or `token` (CHECK), `cors_origins` JSON list, `release`, `created_at`, `updated_at`); one `function_domains` row per own host name (`function_id` cascade, `domain` UNIQUE). A secret's value is the sealed `fn.<id>.<NAME>`, the bearer token `fn.<id>.token`; `DeleteFunction` deletes the row, its domains and every `fn.<id>.` secret in one transaction. `CreateFunction` (`ErrFunctionNameTaken` for a name in use), `GetFunction(name)`, `ListFunctions` (by name, with their domains), `UpdateFunction(name, fn)` (read-modify-write in one `BEGIN IMMEDIATE`), `SetFunctionDomains(id, domains)` (`ErrFunctionDomainTaken` for one another function has), `FunctionDomains()` (every own domain → its function's name). `functions_domain` (default `''`) is the functions domain; `functions_migration` (default `''`) the v0.8.x migration's marker: `''` not run, `done`, or `failed: <first error>` while some site still holds a function (api SPEC §17.8) |
 | Planned reboot | `planned_reboot` | migration 36 (#253, `planned_reboot.go`, api SPEC §7.7): at most one row (`id` = 1), the reboot of the server planned for later: `at`, `planned_by`, `state` (`planned`, `waiting`, `asked`, `skipped`; CHECK), `reason`, `detail`, `changed_at`. `PlanReboot` replaces it, `SetPlannedReboot(p, …)` moves it and `EndPlannedReboot(p)` removes it, both only while it is still as `p` was read (a cancel or another plan wins), `ClearPlannedReboot` removes it whatever it is |
+| Staging copies | `staging_copies` | migration 37 (#259, `staging.go`, api SPEC §3.7.2): one row per copy (`site_id`, cascading): `name`, `synced_at`, `changes` (JSON, empty until a comparison). A copy without a row (brought by a restore) reads as `Staging`, synced when it was created. Writes publish `staging.changed` |
+| Staging merges | `staging_merges` | migration 37 (api SPEC §3.7.3): `site_id` (production) and `copy_id`, both cascading, `copy_name`, `actor`, `status` (CHECK), `stage`, `plan` (JSON, never changed), `media`, `deployment_id`, `guard`, `error` with `error_key` and `error_args`, `restored`, `kept`, `created_at`, `ended_at`. `MutateStagingMerge` changes one in a transaction; `kept` set on one is cleared on the site's older ones, as the agent keeps only the newest's. `MergeOwnsDeployment` says whether one still at work made a release |
 | MCP server | `mcp_clients`, `mcp_grants`, `mcp_actions` | migration 32 (#70, `mcp.go`, api SPEC §16): a client per dynamic registration (`id` the `client_id`, `name`, `redirect_uris` as JSON, `created_at`, `last_used_at`); a grant per consent (`user_id`, `client_id`, `scopes` as JSON, `access_hash` and `refresh_hash` the SHA-256 of the current tokens, unique, with their expiries, `prev_refresh_hash` the one rotated out, `created_at`, `last_used_at`); a pending action per destructive tool call (`grant_id`, `user_id`, `tool`, `args` JSON, `summary`, `status`, `result`, `created_at`, `expires_at`, `decided_at`). Deleting a user deletes its grants and actions, deleting a client or a grant its grants and actions (cascade); `revokeAPITokens` deletes the user's grants too; `ClearMCP` empties the three tables in one transaction. `panel_settings.mcp_enabled` (default 0) is the switch |
 | Secrets | `secrets` | encrypted values; `site_id` set for `site.<id>.*` names; `lookup` (migration 19): the hex SHA-256 of a connector token, unique, NULL for every other secret |
 | Per-site observed state | `site_status` | `cert_expiry`, `cert_error` |
@@ -210,7 +212,8 @@ back as no aliases). The calls:
 | `GetSite(id)`, `GetSiteByDomain(d)` | one row, or `ErrNotFound` |
 | `ListSites()` | every row, by domain |
 | `ListSitesForUser(uid)` | the sites assigned to the user and the staging copies of those, by domain |
-| `StagingSiteFor(prodID)` | the row whose `staging_of` is prodID, or `ErrNotFound` |
+| `StagingSiteFor(prodID)` | the first copy: of the rows whose `staging_of` is prodID the one at `staging.<domain>`, else the oldest, or `ErrNotFound` |
+| `StagingSitesFor(prodID)` | every such row, the oldest first |
 | `MutateSite(id, fn)`, `MutateSiteApplied(id, fn)` | invariant 5: `fn` runs on the row read inside a `BEGIN IMMEDIATE` transaction; its error aborts and is returned as is (not wrapped); the ID and the generation fields are the store's; `updated_at` is set; publishes `site.changed` `updated` |
 | `MarkApplied(id, gen, err)` | invariant 5; publishes `site.changed` `applied` only when a row changed; a deleted site is not an error |
 | `SiteJobs(siteID, kinds...)` | the site's jobs of those kinds, oldest first, without logs (the API reads later settings changes from their payloads) |
@@ -288,7 +291,9 @@ v0.8.x site's `config.functions` is read by the panel at its start, after Open, 
 a standalone function through the agent (api SPEC §17.8) and records the outcome in
 `functions_migration`.
 
-Migration **36** (#253) creates `planned_reboot`, empty.
+Migration **36** (#253) creates `planned_reboot`, empty. **37** (#259) creates
+`staging_copies`, with a row called `Staging` for each copy there is, and
+`staging_merges`, empty.
 
 ## Accounts
 

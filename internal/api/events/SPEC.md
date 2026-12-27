@@ -35,6 +35,7 @@ Site-scoped events carry the site's ID; everything else has `site_id` 0.
 | `task.finished` | site or server | the job queue, after the store records the end (a cancel before the start included) | `{id, kind, status, progress, error}` |
 | `site.changed` | site | `Store.CreateSite`, `MutateSite(Applied)`, `MarkApplied` | `{reason, status, staging_of, desired_generation, applied_generation}`; `reason` is `created`, `updated` or `applied` |
 | `site.deleted` | site | `Store.DeleteSite` | `{staging_of}` |
+| `staging.changed` | site (production) | `Store` writes of a staging copy's record and of merges (internal/api/SPEC.md §3.7) | `{copy_id}`, for a merge also `{merge_id, status, stage}` |
 | `deployment.changed` | site | `Store.CreateDeployment`, `SetDeploymentStatus` | `{id, status}` |
 | `backup.finished` | site | `Store.CreateBackup` (a snapshot was recorded) | `{id, kind}` |
 | `backup.verified` | site | `Store.SetBackupVerified` | `{id, status}` |

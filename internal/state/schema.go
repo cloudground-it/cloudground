@@ -56,6 +56,7 @@ var schemaSteps = []schemaStep{
 	stepPostgres,          // 34
 	stepFunctions,         // 35
 	stepPlannedReboot,     // 36
+	stepStagingCopies,     // 37
 }
 
 // latestSchema is the version Open brings every database to.

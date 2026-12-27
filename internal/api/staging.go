@@ -1,15 +1,20 @@
 package api
 
-// stagingService: a production site's staging copy (SPEC.md §3.7), its
-// clone, credentials, diff, tables and database push. Safe Push
-// (deployments.go) finds the copy here too.
+// stagingService: a production site's staging copies (SPEC.md §3.7), their
+// clone, credentials and comparison (staging_copies.go), and merges
+// (staging_merge.go). The routes from when a site had one copy (diff,
+// tables, database push, Safe Push) act on the first: Of.
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -17,6 +22,7 @@ import (
 	"github.com/cloudground-it/cloudground/internal/engine/nginx"
 	"github.com/cloudground-it/cloudground/internal/jobs"
 	"github.com/cloudground-it/cloudground/internal/rpc"
+	siteval "github.com/cloudground-it/cloudground/internal/site"
 	"github.com/cloudground-it/cloudground/internal/state"
 )
 
@@ -25,13 +31,58 @@ type stagingService struct{ srv *Server }
 // stagingHost is the domain of prod's staging copy.
 func stagingHost(prod state.Site) string { return "staging." + prod.Domain }
 
-// Of is prod's staging copy, or state.ErrNotFound.
+// Of is prod's first staging copy (staging.<domain>, or the oldest), or
+// state.ErrNotFound.
 func (st stagingService) Of(prod state.Site) (state.Site, error) {
 	return st.srv.Store.StagingSiteFor(prod.ID)
 }
 
-// Create records prod's staging copy and queues the clone.
-func (st stagingService) Create(ctx context.Context, actor string, prod state.Site) (state.Site, jobs.Task, error) {
+// maxStagingCopies is how many copies a site can have at once: each is a
+// whole site, with its files, database and PHP pool.
+const maxStagingCopies = 5
+
+// newCopy is what a person says of a copy to make: its name, and the label
+// its address gets (staging-<label>.<domain>; none: staging.<domain>).
+type newCopy struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+}
+
+var stagingLabel = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,28}[a-z0-9])?$`)
+
+// host is the copy's address, or why it cannot be one.
+func (n newCopy) host(prod state.Site) (string, error) {
+	if n.Label == "" {
+		return stagingHost(prod), nil
+	}
+	if !stagingLabel.MatchString(n.Label) {
+		return "", refuse(probInvalid, "the address takes up to 30 lowercase letters, digits and hyphens")
+	}
+	host := "staging-" + n.Label + "." + prod.Domain
+	if err := siteval.ValidateDomain(host); err != nil {
+		return "", refuse(probInvalid, err.Error())
+	}
+	return host, nil
+}
+
+// copyName is name as it is kept, or why it is refused.
+func copyName(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return state.DefaultCopyName, nil
+	}
+	if utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl) {
+		return "", refuse(probInvalid, "the name takes up to 60 characters, on one line")
+	}
+	return name, nil
+}
+
+// stagingMu makes looking at a site's copies and starting something on one
+// a single step.
+var stagingMu sync.Mutex
+
+// Create records a staging copy of prod and queues the clone.
+func (st stagingService) Create(ctx context.Context, actor string, prod state.Site, req newCopy) (state.Site, jobs.Task, error) {
 	srv := st.srv
 	if prod.StagingOf != 0 {
 		return state.Site{}, jobs.Task{}, refuse(probInvalid, "cannot stage a staging site")
@@ -42,15 +93,20 @@ func (st stagingService) Create(ctx context.Context, actor string, prod state.Si
 	if prod.Status == state.SiteDeleting {
 		return state.Site{}, jobs.Task{}, refuse(probConflict, "this site is being deleted")
 	}
-	if _, err := st.Of(prod); err == nil {
-		return state.Site{}, jobs.Task{}, refuse(probConflict, "staging already exists for this site")
+	host, err := req.host(prod)
+	if err != nil {
+		return state.Site{}, jobs.Task{}, err
+	}
+	name, err := copyName(req.Name)
+	if err != nil {
+		return state.Site{}, jobs.Task{}, err
 	}
 	// Where it will live is settled before anything is written.
-	root, err := srv.siteRoot(ctx, stagingHost(prod))
+	root, err := srv.siteRoot(ctx, host)
 	if err != nil {
 		return state.Site{}, jobs.Task{}, agentFailure{err}
 	}
-	copyRec, sec, err := st.record(prod, root)
+	copyRec, sec, err := st.addCopy(prod, host, name, root)
 	if err != nil {
 		return state.Site{}, jobs.Task{}, err
 	}
@@ -68,14 +124,33 @@ func (st stagingService) Create(ctx context.Context, actor string, prod state.Si
 	return copyRec, task, nil
 }
 
-// record writes a new staging site for prod, rooted at root, with its own
-// identity, credentials and the password nginx asks for: staging is a copy
+// addCopy records one more copy of prod, if it can have one.
+func (st stagingService) addCopy(prod state.Site, host, name, root string) (state.Site, siteSecrets, error) {
+	stagingMu.Lock()
+	defer stagingMu.Unlock()
+	copies, err := st.srv.Store.StagingSitesFor(prod.ID)
+	if err != nil {
+		return state.Site{}, siteSecrets{}, err
+	}
+	for _, c := range copies {
+		if c.Domain == host {
+			return state.Site{}, siteSecrets{}, refuse(probConflict, "this site already has a staging copy at "+host)
+		}
+	}
+	if len(copies) >= maxStagingCopies {
+		return state.Site{}, siteSecrets{}, refuse(probConflict, fmt.Sprintf("a site can have %d staging copies; delete one first", maxStagingCopies))
+	}
+	return st.record(prod, host, name, root)
+}
+
+// record writes a new staging site for prod, called name and rooted at
+// root, with its own identity, credentials and the password nginx asks for: staging is a copy
 // of the live site, unfinished work included, and is not public.
-func (st stagingService) record(prod state.Site, root string) (state.Site, siteSecrets, error) {
+func (st stagingService) record(prod state.Site, host, name, root string) (state.Site, siteSecrets, error) {
 	store := st.srv.Store
 	rec := prod
 	rec.ID = 0
-	rec.Domain = stagingHost(prod)
+	rec.Domain = host
 	rec.Aliases = nil
 	rec.Status = state.SiteProvisioning
 	rec.StagingOf = prod.ID
@@ -127,6 +202,7 @@ func (st stagingService) record(prod state.Site, root string) (state.Site, siteS
 	}
 	sec := newSiteSecrets("")
 	if err := errors.Join(
+		store.SaveStagingCopy(prod.ID, state.StagingCopy{SiteID: created.ID, Name: name, SyncedAt: created.CreatedAt}),
 		sec.store(store, created.ID),
 		store.SetSecret(state.SiteSecret(created.ID, state.SiteSecretStagingPassword), password),
 	); err != nil {
@@ -154,6 +230,7 @@ func (st stagingService) clone(prod, rec state.Site, sec siteSecrets, progress f
 	}
 	srv.logIfErr(srv.Store.MarkApplied(rec.ID, rec.DesiredGeneration, nil), "MarkApplied")
 	srv.recordFiles(built.Files)
+	st.synced(prod, rec)
 	// The copy has a name of its own, staging.<domain>: like a new site it
 	// asks for its certificate (it was left on the default one).
 	srv.firstCertificate(context.Background(), rec, progress)
@@ -168,6 +245,17 @@ func (st stagingService) clone(prod, rec state.Site, sec siteSecrets, progress f
 	return nil
 }
 
+// synced records that the copy matches production from now: what the last
+// comparison counted is over.
+func (st stagingService) synced(prod, stg state.Site) {
+	c, err := st.srv.Store.StagingCopyOf(stg)
+	if err == nil {
+		c.SyncedAt, c.Changes = time.Now(), nil
+		err = st.srv.Store.SaveStagingCopy(prod.ID, c)
+	}
+	st.srv.logIfErr(err, "SaveStagingCopy")
+}
+
 // Recreate throws prod's staging copy away and clones production again.
 func (st stagingService) Recreate(ctx context.Context, actor string, prod state.Site) (jobs.Task, error) {
 	srv := st.srv
@@ -176,12 +264,17 @@ func (st stagingService) Recreate(ctx context.Context, actor string, prod state.
 		return jobs.Task{}, refuse(probNotFound, "this site has no staging copy to recreate")
 	}
 	// What can fail before the old copy is gone is settled first.
-	root, err := srv.siteRoot(ctx, stagingHost(prod))
+	root, err := srv.siteRoot(ctx, old.Domain)
 	if err != nil {
 		return jobs.Task{}, agentFailure{err}
 	}
+	was, err := srv.Store.StagingCopyOf(old)
+	if err != nil {
+		return jobs.Task{}, err
+	}
 	srv.audit(actor, "staging.recreate", prod.Domain, old.Domain)
-	task, err := srv.startJob(jobReq{kind: "staging.recreate", siteID: prod.ID, locks: siteLocks(prod.ID, old.ID)},
+	task, err := srv.startJob(jobReq{kind: "staging.recreate", siteID: prod.ID, locks: siteLocks(prod.ID, old.ID),
+		payload: stagingPayload{StagingID: old.ID, Domain: old.Domain}},
 		func(ctx context.Context, prod state.Site, progress func(int, string)) error {
 			gone, err := srv.Store.GetSite(old.ID)
 			if errors.Is(err, state.ErrNotFound) {
@@ -191,6 +284,7 @@ func (st stagingService) Recreate(ctx context.Context, actor string, prod state.
 				return err
 			}
 			progress(10, "Removing "+gone.Domain)
+			st.forgetMerges(ctx, prod, gone)
 			if err := agentrpc.Into(ctx, srv.Agent, agentrpc.DeleteSite, rpc.SiteRef{Site: gone}, nil); err != nil {
 				return fmt.Errorf("remove %s: %w", gone.Domain, err)
 			}
@@ -201,7 +295,7 @@ func (st stagingService) Recreate(ctx context.Context, actor string, prod state.
 			if err := checkpoint(ctx, progress, "cloning production again (the old staging copy is removed)"); err != nil {
 				return err
 			}
-			rec, sec, err := st.record(prod, root)
+			rec, sec, err := st.record(prod, gone.Domain, was.Name, root)
 			if err != nil {
 				return err
 			}
@@ -220,12 +314,8 @@ type stagingCredentials struct {
 	Password string `json:"password"`
 }
 
-// Credentials reads the password protecting prod's staging copy.
-func (st stagingService) Credentials(actor string, prod state.Site) (stagingCredentials, error) {
-	stg, err := st.Of(prod)
-	if err != nil {
-		return stagingCredentials{}, refuse(probNotFound, "this site has no staging copy")
-	}
+// Credentials reads the password protecting a staging copy.
+func (st stagingService) Credentials(actor string, stg state.Site) (stagingCredentials, error) {
 	pw, err := st.srv.Store.Secret(state.SiteSecret(stg.ID, state.SiteSecretStagingPassword))
 	if err != nil {
 		return stagingCredentials{}, fmt.Errorf("secret store: %w", err)
@@ -257,23 +347,40 @@ func (st stagingService) Diff(ctx context.Context, prod state.Site) (rpc.Staging
 const msgStagingCloning = "the staging copy is still being cloned"
 
 // cloning reports whether stg is not complete yet: still provisioning, or
-// a clone or reclone of prod queued or running (a reclone removes the old
+// a clone or reclone of it queued or running (a reclone removes the old
 // copy's tree while its record still reads active).
 func (st stagingService) cloning(prod, stg state.Site) bool {
-	if stg.Status == state.SiteProvisioning {
-		return true
-	}
+	return st.busy(prod, []state.Site{stg})[stg.ID] == copyCloning
+}
+
+// What a job is doing to a copy, or will once the jobs before it end.
+const (
+	copyCloning  = "cloning"
+	copyUpdating = "updating"
+	copyMerging  = "merging"
+)
+
+var copyJobs = map[string]string{
+	"staging.create": copyCloning, "staging.recreate": copyCloning, "staging.update": copyUpdating,
+	"staging.merge": copyMerging, "staging.undo": copyMerging, "deploy.safe-push": copyMerging,
+}
+
+// busy is what is being done to each of prod's copies, by the copy's number.
+func (st stagingService) busy(prod state.Site, copies []state.Site) map[int64]string {
+	out := map[int64]string{}
 	active, err := st.srv.Store.ActiveJobs()
-	if err != nil {
-		st.srv.logIfErr(err, "ActiveJobs")
-		return false
-	}
+	st.srv.logIfErr(err, "ActiveJobs")
 	for _, j := range active {
-		if j.SiteID == prod.ID && (j.Kind == "staging.create" || j.Kind == "staging.recreate") {
-			return true
+		if what := copyJobs[j.Kind]; what != "" && j.SiteID == prod.ID {
+			out[stagingIDOf(j)] = what
 		}
 	}
-	return false
+	for _, c := range copies {
+		if c.Status == state.SiteProvisioning {
+			out[c.ID] = copyCloning
+		}
+	}
+	return out
 }
 
 // errNoStaging is a staging operation on a site that has no copy.

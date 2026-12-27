@@ -39,6 +39,7 @@ const (
 	passkeyBody    = 64 << 10 // a new passkey's attestation, which may carry certificates
 	mcpBody        = 64 << 10 // an MCP client's metadata or one JSON-RPC message
 	pullBody       = 64 << 10 // an old host's address and a private key
+	mergeBody      = 2 << 20  // a merge's items, and the files it leaves out
 	fnBody         = 2 << 20  // a function's code: 1 MiB of files, as JSON
 )
 
@@ -315,6 +316,28 @@ func (s *Server) routeTable() []route {
 			Section: secReleases, Doc: "deploy the branch's tip now, as a push would (`202`, `task`, `release_id`, `deployment_id`; `coalesced` when a deploy was already waiting); 409 when git deploy is off"},
 		{Method: post, Path: "/hooks/git/{hook}", Policy: policyToken, MaxBody: gitHookBody, Handle: plain(s.handleGitHook),
 			Section: secReleases, Doc: "the git webhook of GitHub, GitLab and Gitea: authenticated by `X-Hub-Signature-256`, `X-Gitea-Signature` or `X-Gitlab-Token`, answers `401` to anything else (an unknown hook and a wrong signature alike) and `429` after too many failures; a push to the site's branch queues a release and its promotion, a ping answers `pong`, anything else is `ignored`"},
+		{Method: get, Path: "/api/sites/{id}/stagings", Policy: policySignedIn, Load: loadSite, Handle: s.handleListCopies,
+			Section: secReleases, Doc: "the site's staging copies: `copies` (`id`, `name`, `domain`, `status`, `synced_at`, `disk_bytes`, `changes` as the last comparison counted them, `busy` while a job is at work) and `max`, how many it can have"},
+		{Method: post, Path: "/api/sites/{id}/stagings", Policy: policyManage, Load: loadSite, MaxBody: smallBody, Handle: s.handleCreateCopy,
+			Section: secReleases, Doc: "make one more staging copy: its `name` and the `label` of its address, `staging-<label>.<domain>` (empty: `staging.<domain>`); 409 when that address or the last place is taken"},
+		{Method: patch, Path: "/api/sites/{id}/stagings/{copy}", Policy: policyManage, Load: loadCopy, MaxBody: smallBody, Handle: s.handleRenameCopy,
+			Section: secReleases, Doc: "give a staging copy another `name`"},
+		{Method: del, Path: "/api/sites/{id}/stagings/{copy}", Policy: policyManage, Load: loadCopy, Handle: s.handleDeleteCopy,
+			Section: secReleases, Doc: "delete a staging copy; merges made from it can no longer be undone"},
+		{Method: get, Path: "/api/sites/{id}/stagings/{copy}/credentials", Policy: policyManage, Load: loadCopy, Handle: s.handleCopyCredentials,
+			Section: secReleases, Doc: "a staging copy's URL and the user and password protecting it"},
+		{Method: get, Path: "/api/sites/{id}/stagings/{copy}/compare", Policy: policyManage, Load: loadCopy, Handle: s.handleCompareCopy,
+			Section: secReleases, Doc: "what the copy and production each changed since they last matched (`baseline_at`): `items`, each with the `side` it changed on, its `files` and the `digest` a merge names it with, and the database's `tables`; 409 while the copy is being made, updated or merged"},
+		{Method: post, Path: "/api/sites/{id}/stagings/{copy}/update", Policy: policyManage, Load: loadCopy, MaxBody: smallBody, Handle: s.handleUpdateCopy,
+			Section: secReleases, Doc: "bring production into the copy: `mode` `keep` (only where the copy changed nothing) or `fresh` (everything, with the copy's domain in `confirm`), and `database`"},
+		{Method: get, Path: "/api/sites/{id}/stagings/{copy}/merges", Policy: policySignedIn, Load: loadCopy, Handle: s.handleListMerges,
+			Section: secReleases, Doc: "the latest merges of the copy into production: `status`, the `stage` it is at among its `stages`, the `guard` report, why it failed, and whether it can be undone (`undo`: `yes`, `newer`, `expired` or `no`)"},
+		{Method: post, Path: "/api/sites/{id}/stagings/{copy}/merge", Policy: policyManage, Load: loadCopy, MaxBody: mergeBody, Handle: s.handleMergeCopy,
+			Section: secReleases, Doc: "merge the chosen `items` (each the `id` and `digest` a comparison gave, and the files to `leave`) and `tables` into production, if its measurements on `paths` pass; `confirm` is production's domain when there are tables. Production is checked afterwards and put back if it got worse"},
+		{Method: post, Path: "/api/sites/{id}/stagings/{copy}/merges/{merge}/force", Policy: policyManage, Load: loadCopy, Handle: s.handleForceMerge,
+			Section: secReleases, Doc: "ask again for a merge its measurements stopped, whatever they say this time; 409 for any other"},
+		{Method: post, Path: "/api/sites/{id}/stagings/{copy}/merges/{merge}/undo", Policy: policyManage, Load: loadCopy, Handle: s.handleUndoMerge,
+			Section: secReleases, Doc: "put production back as it was before the merge: its code, uploads and tables; only the newest merge, for 14 days, and refused when production changed since what was merged"},
 		{Method: post, Path: "/api/sites/{id}/staging", Policy: policyManage, Load: loadSite, Handle: s.handleCreateStaging,
 			Section: secReleases, Doc: "make a staging copy of the site"},
 		{Method: post, Path: "/api/sites/{id}/staging/recreate", Policy: policyManage, Load: loadSite, Handle: s.handleRecreateStaging,
