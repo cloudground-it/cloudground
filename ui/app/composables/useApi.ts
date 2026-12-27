@@ -5,6 +5,8 @@ interface RequestOptions {
   skipAuthRedirect?: boolean
   /** Sent by the panel on its own, not by the person: not a use of the session. */
   background?: boolean
+  /** Gives the request up (a server that is down leaves it hanging). */
+  signal?: AbortSignal
 }
 
 export const PUBLIC_ROUTES = ['/login']
@@ -29,7 +31,8 @@ export function useApi() {
         method,
         headers,
         body: body !== undefined ? JSON.stringify(body) : undefined,
-        credentials: 'same-origin'
+        credentials: 'same-origin',
+        signal: opts.signal
       })
     } catch (error) {
       throw new ApiError(0, errorMessage(error))

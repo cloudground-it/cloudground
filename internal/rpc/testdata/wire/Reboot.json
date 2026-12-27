@@ -1,0 +1,12 @@
+{
+  "params": {
+    "full": {},
+    "zero": {}
+  },
+  "result": {
+    "full": {
+      "boot_id": "BootID"
+    },
+    "zero": {}
+  }
+}

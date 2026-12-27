@@ -1,15 +1,16 @@
 # ops/system — status, services, logs, firewall, drift
 
-The agent's read-mostly view of the machine, and the two things an operator
-may change on it from the panel: restarting a managed service and editing a
-firewall rule. Written from the e2e suite (`e2e/services_test.go`,
+The agent's read-mostly view of the machine, and what an operator may change
+on it from the panel: restarting a managed service, editing a firewall rule,
+upgrading the packages (§7) and rebooting (§8). Written from the e2e suite (`e2e/services_test.go`,
 `e2e/features_test.go` firewall/status sections, `e2e/security_test.go` log
 routes), the API callers (`internal/api/ops.go`, `system.go`, `alerts.go`,
 `scheduler.go`), the UI pages (`services`, `logs`, `firewall`, dashboard).
 
 Everything here goes through the host adapters: `host.Systemd` (D-Bus),
 `host.Firewall` (ufw), `host.Exec` (journalctl, sshd, version probes). No
-`systemctl` is ever run, and no tool output is classified by its wording.
+`systemctl` is ever run, save the reboot's (§8), and no tool output is
+classified by its wording.
 
 The RPC methods, their parameters and their results are unchanged
 (`internal/agentrpc/methods.go`, types in `internal/rpc`).
@@ -29,6 +30,9 @@ Result: `rpc.SystemStatusResult`.
   warning: the dashboard and the 5-minute metric sample still get the load
   numbers. (Contrast `ServiceStatus`, §2.)
 - `AgentVersion` is the build's version.
+- `BootID` is `/proc/sys/kernel/random/boot_id`, the kernel's identifier of
+  the current boot; empty, with a warning, when it cannot be read. It tells a
+  server that restarted from one that only stopped answering (§8).
 - **No process is started.** The old implementation forked `systemctl
   is-active` three times on every call (measured with the test runner: 3
   forks per poll); a unit test counts the fake exec's calls and requires 0.
@@ -300,10 +304,38 @@ MariaDB, the sites' PHP masters and the rest are restarted as needrestart
 would have. Without needrestart nothing is done; a failed pass is logged,
 not an error. `pending` is `SystemUpdates` after it
 (what is left, and whether a reboot is now needed). A failed run is the
-error, with apt's output in the agent's journal. The agent never reboots
-the server: the panel says a reboot is needed, a person chooses when.
+error, with apt's output in the agent's journal. An upgrade never
+reboots the server: the panel says a reboot is needed, and a person chooses
+when (§8).
 
-## 8. Not here
+## 8. Reboot (#252)
+
+**`Reboot{}`** → `rpc.RebootResult{boot_id}`, the `BootID` (§1) of the boot
+it ends. The answer comes before the server goes down; the server is back
+when `SystemStatus` reports another `BootID`.
+
+1. **Refused** (`conflict`) while another process holds the lock on
+   `/var/lib/dpkg/lock-frontend`: apt or dpkg at work, the panel's, Ubuntu's
+   unattended-upgrades or a person's over SSH. The lock is asked about
+   (`F_GETLK`), never taken: the file is read-only in the agent's sandbox,
+   and a lock taken for an instant would refuse an apt run that starts then.
+   A file that is missing or unreadable does not hold the reboot off.
+2. **Refused** (`conflict`) while the update guard
+   (`cloudground-update-guard.service`, ops/panel SPEC §2.4) is running:
+   stopped there, it could not roll the update back.
+3. The transient unit `cloudground-reboot.service` runs `/usr/bin/systemctl
+   reboot`, in a unit of its own because the agent is among what the reboot
+   stops. `systemctl` and not a start of `reboot.target`: it goes through
+   logind, which honours the delay unattended-upgrades asks for to stop
+   between two packages. A unit still there from a moment before is a
+   `conflict` too ("already rebooting").
+
+Nothing is forced: the units stop in their order (the API and the agent
+drain, then MariaDB and nginx stop), each within its own stop timeout. Which
+of the panel's own jobs hold a reboot off is the API's to say
+(internal/api/SPEC.md §7.6).
+
+## 9. Not here
 
 `PurgeCache` lives in `ops/cache`. Cron (`ApplyCron`, `RunCron`) lives in
 `ops/cron`.

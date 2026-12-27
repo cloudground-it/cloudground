@@ -155,6 +155,8 @@ export interface SystemStatus {
   disk_free_mb: number
   agent_version: string
   uptime_seconds: number
+  /** The kernel's ID of the current boot: another one after a reboot. */
+  boot_id?: string
   cpu_headroom_pct: number
   mem_headroom_pct: number
   disk_headroom_pct: number

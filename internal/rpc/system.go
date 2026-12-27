@@ -22,10 +22,13 @@ type SystemStatusResult struct {
 	RedisRunning   bool   `json:"redis_running"`
 	AgentVersion   string `json:"agent_version"`
 	// UptimeSeconds is the machine's.
-	UptimeSeconds   int64 `json:"uptime_seconds"`
-	CPUHeadroomPct  int   `json:"cpu_headroom_pct"`
-	MemHeadroomPct  int   `json:"mem_headroom_pct"`
-	DiskHeadroomPct int   `json:"disk_headroom_pct"`
+	UptimeSeconds int64 `json:"uptime_seconds"`
+	// BootID is the kernel's identifier of the current boot: it changes
+	// with every reboot. Empty when it could not be read.
+	BootID          string `json:"boot_id,omitempty"`
+	CPUHeadroomPct  int    `json:"cpu_headroom_pct"`
+	MemHeadroomPct  int    `json:"mem_headroom_pct"`
+	DiskHeadroomPct int    `json:"disk_headroom_pct"`
 }
 
 // ServiceParams names a managed service ("nginx", "mariadb", "redis", …;
@@ -213,6 +216,12 @@ type PendingUpdate struct {
 // updates.
 type ApplyUpdatesParams struct {
 	SecurityOnly bool `json:"security_only,omitempty"`
+}
+
+// RebootResult is the boot a reboot ends: the server is back once
+// SystemStatus reports another BootID.
+type RebootResult struct {
+	BootID string `json:"boot_id,omitempty"`
 }
 
 // ApplyUpdatesResult is how many packages were to be upgraded, and what is

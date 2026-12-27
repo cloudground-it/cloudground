@@ -38,6 +38,10 @@ type Paths struct {
 	RebootRequired string
 	RebootPackages string
 	AptUpdateStamp string
+
+	// The reboot's (reboot.go); "" is the kernel's and dpkg's own.
+	BootID   string
+	DpkgLock string
 }
 
 // PanelPort is the port the panel answers on (internal/install, the bootstrap vhost).
@@ -50,6 +54,10 @@ type Ops struct {
 	Exec     host.Exec
 	Firewall host.Firewall
 	Log      *slog.Logger
+	// UpdateGuard is the unit that applies a panel update, ops/panel's
+	// GuardUnit (that package cannot be imported here: a cycle through
+	// internal/install). No reboot while it runs.
+	UpdateGuard string
 
 	mu       sync.Mutex
 	versions map[versionKey]string
@@ -76,6 +84,9 @@ func (o *Ops) Register(s *agentrpc.Server) {
 	agentrpc.Handle(s, agentrpc.SiteUsage, o.SiteUsage)
 	agentrpc.Handle(s, agentrpc.SystemUpdates, o.SystemUpdates)
 	agentrpc.Handle(s, agentrpc.ApplyUpdates, o.ApplyUpdates)
+	agentrpc.Handle(s, agentrpc.Reboot, func(ctx context.Context, _ agentrpc.None) (rpc.RebootResult, error) {
+		return o.Reboot(ctx)
+	})
 }
 
 func (o *Ops) log() *slog.Logger {

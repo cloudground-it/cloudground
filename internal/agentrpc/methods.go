@@ -250,10 +250,11 @@ var (
 
 // The server's own packages (internal/agent/ops/system/SPEC.md §7, #27). A
 // refresh writes apt's lists and an upgrade the system, so neither is
-// read-only; the panel names no package.
+// read-only; the panel names no package. Reboot is §8 (#252).
 var (
 	SystemUpdates = define[rpc.SystemUpdatesParams, rpc.SystemUpdatesResult](Spec{Name: "SystemUpdates", Timeout: 15 * mins, Fail: "Could not read the pending system updates"})
 	ApplyUpdates  = define[rpc.ApplyUpdatesParams, rpc.ApplyUpdatesResult](Spec{Name: "ApplyUpdates", Timeout: 65 * mins, Fail: "Could not apply the system updates"})
+	Reboot        = define[None, rpc.RebootResult](Spec{Name: "Reboot", Timeout: 1 * mins, Fail: "Could not reboot the server"})
 )
 
 // The malware scan (internal/agent/ops/malware/SPEC.md). A scan reads the

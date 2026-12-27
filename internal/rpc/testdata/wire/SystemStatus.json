@@ -16,6 +16,7 @@
       "redis_running": true,
       "agent_version": "AgentVersion",
       "uptime_seconds": 7,
+      "boot_id": "BootID",
       "cpu_headroom_pct": 7,
       "mem_headroom_pct": 7,
       "disk_headroom_pct": 7

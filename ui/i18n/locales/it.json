@@ -256,6 +256,29 @@
       "origin": "Origine"
     }
   },
+  "reboot": {
+    "title": "Riavvia il server",
+    "hint": "I siti e questo pannello non rispondono mentre il server si riavvia.",
+    "action": "Riavvia il server",
+    "confirmTitle": "Riavviare il server?",
+    "confirmHint": "I siti e questo pannello non rispondono finché il server non è di nuovo attivo.",
+    "refused": "Il server non è stato riavviato",
+    "heldBy": "«{task}» è in corso. Riavvia quando ha finito.",
+    "stopping": "Il server si sta spegnendo",
+    "stoppingHint": "Questa pagina aspetta che torni attivo.",
+    "down": "Il server si sta riavviando",
+    "downHint": "Questa pagina aspetta che torni attivo.",
+    "starting": "Il server è tornato attivo",
+    "startingHint": "I servizi si stanno avviando.",
+    "done": "Il server è stato riavviato",
+    "doneHint": "Tutti i servizi sono attivi.",
+    "notRunning": "Non attivi: {list}.",
+    "stuck": "Il server non si è riavviato",
+    "stuckHint": "Risponde ancora, due minuti dopo la richiesta. Via SSH, «journalctl -u cloudground-reboot» dice perché.",
+    "slow": "Il server non risponde",
+    "slowHint": "Sono passati cinque minuti dal riavvio. La console del tuo provider mostra cosa sta facendo il server. Questa pagina continua ad aspettare.",
+    "close": "Chiudi"
+  },
   "mail": {
     "title": "Email",
     "serverHint": "Il relay SMTP per la posta dei siti e le email degli avvisi: quello del tuo provider, Amazon SES, Postmark o il server di una casella. La sua password resta nel pannello.",

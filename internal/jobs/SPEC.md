@@ -369,3 +369,10 @@ and the kinds that are not resumable and would fail half done: `site.create`,
 `dbstudio.import`, `dbstudio.export`, `wp.update`, `wp.update.scheduled`, `apt.upgrade`. A queued job does not
 block: it waits for the panel to come back. The callers name the job's id
 and kind, so the operator knows what to wait for.
+
+`HoldsReboot(kind)` names the kinds whose running job holds off a reboot of
+the server (`POST /api/system/reboot`, internal/api/SPEC.md §7.6). It is
+wider, because a reboot stops the agent, MariaDB and the sites too: every
+kind above, and every kind that recovery (§6) would not run again (no `Run`,
+or no `Rerun`): a deploy, a staging copy, a PHP extension's install. A
+`Rerun` kind does not hold it off: it starts again when the panel is back.

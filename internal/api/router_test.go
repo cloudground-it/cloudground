@@ -133,6 +133,8 @@ var sessionOnly = map[string]bool{
 	"GET /api/backups/foreign":            true,
 	"POST /api/backups/foreign/restore":   true,
 	"POST /api/system/updates/apply":      true,
+	// Neither an API token nor an MCP client can take every site down.
+	"POST /api/system/reboot": true,
 	// An API token cannot open Quarry.
 	"POST /api/sites/{id}/quarry/handoff": true,
 }

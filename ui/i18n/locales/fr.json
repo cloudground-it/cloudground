@@ -256,6 +256,29 @@
       "origin": "Source"
     }
   },
+  "reboot": {
+    "title": "Redémarrer le serveur",
+    "hint": "Les sites et ce panneau sont indisponibles pendant le redémarrage du serveur.",
+    "action": "Redémarrer le serveur",
+    "confirmTitle": "Redémarrer le serveur ?",
+    "confirmHint": "Les sites et ce panneau sont indisponibles jusqu’au retour du serveur.",
+    "refused": "Le serveur n’a pas été redémarré",
+    "heldBy": "« {task} » est en cours. Redémarrez une fois qu’elle est terminée.",
+    "stopping": "Le serveur s’arrête",
+    "stoppingHint": "Cette page attend son retour.",
+    "down": "Le serveur redémarre",
+    "downHint": "Cette page attend son retour.",
+    "starting": "Le serveur est de retour",
+    "startingHint": "Ses services démarrent.",
+    "done": "Le serveur a redémarré",
+    "doneHint": "Tous ses services sont actifs.",
+    "notRunning": "Inactifs : {list}.",
+    "stuck": "Le serveur n’a pas redémarré",
+    "stuckHint": "Il répond encore, deux minutes après la demande. En SSH, « journalctl -u cloudground-reboot » dit pourquoi.",
+    "slow": "Le serveur ne répond pas",
+    "slowHint": "Cinq minutes se sont écoulées depuis le redémarrage. La console de votre hébergeur montre ce que fait le serveur. Cette page continue d’attendre.",
+    "close": "Fermer"
+  },
   "mail": {
     "title": "E-mail",
     "serverHint": "Le relais SMTP par lequel passent les e-mails des sites et les alertes : celui de votre fournisseur, Amazon SES, Postmark ou le serveur d’une boîte mail. Son mot de passe reste dans le panneau.",

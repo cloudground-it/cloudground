@@ -256,6 +256,29 @@
       "origin": "Source"
     }
   },
+  "reboot": {
+    "title": "Reboot the server",
+    "hint": "Every site and this panel are down while the server restarts.",
+    "action": "Reboot the server",
+    "confirmTitle": "Reboot the server?",
+    "confirmHint": "Every site and this panel are down until the server is back.",
+    "refused": "The server was not rebooted",
+    "heldBy": "“{task}” is running. Reboot once it has finished.",
+    "stopping": "The server is shutting down",
+    "stoppingHint": "This page waits for it to come back.",
+    "down": "The server is restarting",
+    "downHint": "This page waits for it to come back.",
+    "starting": "The server is back",
+    "startingHint": "Its services are starting.",
+    "done": "The server has restarted",
+    "doneHint": "All its services are running.",
+    "notRunning": "Not running: {list}.",
+    "stuck": "The server has not restarted",
+    "stuckHint": "It still answers, two minutes after the request. Over SSH, “journalctl -u cloudground-reboot” says why.",
+    "slow": "The server does not answer",
+    "slowHint": "Five minutes have passed since the reboot. Your provider’s console shows what the server is doing. This page goes on waiting.",
+    "close": "Close"
+  },
   "mail": {
     "title": "Mail",
     "serverHint": "The SMTP relay for site mail and alert emails: your provider's, Amazon SES, Postmark or a mailbox's own server. Its password stays in the panel.",

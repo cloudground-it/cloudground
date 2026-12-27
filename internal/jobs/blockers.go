@@ -20,3 +20,13 @@ func BlocksPanelChange(kind string) bool {
 	}
 	return false
 }
+
+// HoldsReboot reports whether a running job of this kind must finish before
+// the server is rebooted (SPEC §11). A reboot stops the agent and the sites'
+// services too, so what it would leave half done is every kind that does not
+// run again by itself after a restart, beside those that hold off a panel
+// change.
+func (q *Queue) HoldsReboot(kind string) bool {
+	k, ok := q.Kind(kind)
+	return !ok || !k.resumable() || BlocksPanelChange(kind)
+}
