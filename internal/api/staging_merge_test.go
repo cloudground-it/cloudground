@@ -254,6 +254,42 @@ func TestMergeThatCannotBePutBack(t *testing.T) {
 	}
 }
 
+// While production is half merged, the copy holds the only way back: neither
+// deleting it nor making it again takes that away. Nor while it is merged.
+func TestACopyWithTheWayBackIsNotRemoved(t *testing.T) {
+	b := newMergeBench(t)
+	refused := func(when, want string) {
+		t.Helper()
+		for _, r := range [][2]string{
+			{"DELETE", b.url("")}, {"DELETE", fmt.Sprintf("/api/sites/%d", b.stg.ID)}, {"POST", fmt.Sprintf("/api/sites/%d/staging/recreate", b.prod.ID)},
+		} {
+			if resp, out := b.c.do(r[0], r[1], nil); resp.StatusCode != http.StatusConflict || !strings.Contains(string(out), want) {
+				t.Fatalf("%s: %s %s = %d %s", when, r[0], r[1], resp.StatusCode, out)
+			}
+		}
+	}
+	b.agent.setErr(agentrpc.ApplyMerge.Name(), agentrpc.Conflict("no space left"))
+	b.agent.setErr(agentrpc.UndoMerge.Name(), agentrpc.Conflict("no space left"))
+	if _, m := b.run("/merge", b.everything()); m.Status != state.MergeFailed || m.Restored || m.Undo != undoYes {
+		t.Fatalf("merge = %+v", m)
+	}
+	refused("half merged", "undo it first")
+
+	release := holdLocks(t, b.s, siteLocks(b.prod.ID)...)
+	b.agent.setErr(agentrpc.UndoMerge.Name(), nil)
+	b.post(fmt.Sprintf("/merges/%d/undo", b.merges()[0].ID), nil, http.StatusAccepted)
+	refused("being undone", "under way")
+	release()
+	waitForTasks(t, b.s)
+	if m := b.merges()[0]; m.Status != state.MergeUndone {
+		t.Fatalf("undo = %+v", m)
+	}
+	if resp, out := b.c.do("DELETE", b.url(""), nil); resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("delete = %d %s", resp.StatusCode, out)
+	}
+	waitForTasks(t, b.s)
+}
+
 // The agent went down as it promoted the merge's release: nobody knows
 // which release is live. Undoing builds production's own; it once took the
 // merge's for it, and made that live as "undone".

@@ -169,6 +169,19 @@ func TestPutBackReplacesOnlyThePath(t *testing.T) {
 			t.Fatalf("a temporary was left: %s", e.Name())
 		}
 	}
+	// A link the site made on the way leads to its keys.
+	os.MkdirAll(filepath.Join(liveDir, ".ssh"), 0o755)
+	os.MkdirAll(filepath.Join(srcDir, "shared/k"), 0o755)
+	os.WriteFile(filepath.Join(srcDir, "shared/k/shell_keys"), []byte("theirs"), 0o644)
+	if err := os.Symlink("../.ssh", filepath.Join(liveDir, "shared/k")); err != nil {
+		t.Fatal(err)
+	}
+	if err := putBack(src, "shared/k/shell_keys", live, "shared/k/shell_keys"); err == nil || !strings.Contains(err.Error(), "behind a link") {
+		t.Fatalf("put back through a link: %v", err)
+	}
+	if left, _ := os.ReadDir(filepath.Join(liveDir, ".ssh")); len(left) != 0 {
+		t.Fatalf(".ssh holds %v", left)
+	}
 }
 
 // statsRestic answers `restic stats` with a size per snapshot ID.

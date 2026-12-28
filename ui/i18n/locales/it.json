@@ -729,7 +729,7 @@
     "remove": {
       "action": "Elimina la copia",
       "title": "Eliminare «{copy}»?",
-      "hint": "File, database e indirizzo della copia vengono eliminati. La produzione non cambia."
+      "hint": "File, database e indirizzo della copia vengono eliminati. La produzione non cambia. Se avevi unito questa copia alla produzione, quell’unione non si potrà più annullare."
     }
   },
   "guard": {

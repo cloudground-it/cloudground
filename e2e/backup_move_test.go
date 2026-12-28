@@ -158,13 +158,11 @@ func (h *harness) backupMove(t *testing.T) {
 		renamed = renamed || strings.HasPrefix(s.Original, snap1) && !strings.HasPrefix(s.ID, snap1)
 	}
 	h.assert(t, "#192: restic copy gave the backups new IDs in B (the old ones as original)", renamed, "B: %s", head([]byte(lr.Out), 400))
-	// The site's newest backup when the move ran (the scheduler may have
-	// taken one of its own since the two above) is tested again from B.
+	// The site's newest backup is tested again from B: one the scheduler took
+	// while the move waited for the repository is newer than the two above.
 	var newest int64
 	for _, rec := range h.siteBackups(id) {
-		if at, err := time.Parse(time.RFC3339Nano, rec.CreatedAt); err == nil && at.Before(moveStart) && rec.ID > newest {
-			newest = rec.ID
-		}
+		newest = max(newest, rec.ID)
 	}
 	h.assert(t, "#192: the newest backup is test-restored from B after the move", newest >= r2 && h.waitVerifiedAfter(id, newest, moveStart, 10*time.Minute), "record %d", newest)
 

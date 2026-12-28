@@ -173,7 +173,7 @@ const pgScript = `export PGPASSWORD="$(cat "$CREDENTIALS_DIRECTORY/pw")"; export
 // tool as a throwaway user with no access to this machine beyond the
 // network: read-only file system, no home, a private /tmp, no capabilities,
 // the two credentials as service credentials.
-func (p *PostgresAdmin) sandboxArgs(c PGClient, database, pwFile, caFile string, tool []string) []string {
+func (p *PostgresAdmin) sandboxArgs(unit string, c PGClient, database, pwFile, caFile string, tool []string) []string {
 	env := []string{
 		"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8",
 		"PGHOST=" + p.Server.Host, "PGPORT=" + strconv.Itoa(p.Server.Port), "PGUSER=" + c.User, "PGDATABASE=" + database,
@@ -182,7 +182,7 @@ func (p *PostgresAdmin) sandboxArgs(c PGClient, database, pwFile, caFile string,
 	if c.Role != "" {
 		env = append(env, "PGOPTIONS=-c role="+c.Role)
 	}
-	args := []string{"--quiet", "--collect", "--wait", "--pipe", "--service-type=exec",
+	args := []string{"--quiet", "--collect", "--wait", "--pipe", "--service-type=exec", "--unit=" + unit, "-p", "KillSignal=SIGKILL",
 		"-p", "DynamicUser=yes", "-p", "ProtectSystem=strict", "-p", "ProtectHome=yes", "-p", "PrivateTmp=yes",
 		"-p", "PrivateDevices=yes", "-p", "NoNewPrivileges=yes", "-p", "ProtectProc=invisible", "-p", "ProcSubset=pid",
 		"-p", "RestrictAddressFamilies=AF_INET AF_INET6", "-p", "CapabilityBoundingSet=", "-p", "MemoryMax=1G",
@@ -223,16 +223,19 @@ func (p *PostgresAdmin) creds(password string) (pwFile, caFile string, cleanup f
 	return pwFile, caFile, cleanup, nil
 }
 
-// run runs a client tool as c in the sandbox.
+// run runs a client tool as c in the sandbox, in a unit of its own that is
+// stopped when ctx ends and, as a helper's, when the agent starts again
+// (SweepHelpers).
 func (p *PostgresAdmin) run(ctx context.Context, c PGClient, database string, stdin io.Reader, stdout io.Writer, tool ...string) error {
 	pw, ca, cleanup, err := p.creds(c.Password)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-	cmd := Cmd{Name: "systemd-run", Args: p.sandboxArgs(c, database, pw, ca, tool), Stdin: stdin, Stdout: stdout, Timeout: DataTimeout,
+	unit := fmt.Sprintf("cg-helper-%s-%d-%d.service", tool[0], time.Now().UnixNano(), helperRuns.Add(1))
+	cmd := Cmd{Name: "systemd-run", Args: p.sandboxArgs(unit, c, database, pw, ca, tool), Stdin: stdin, Stdout: stdout, Timeout: DataTimeout,
 		Env: []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"}}
-	_, err = p.Tools.Run(ctx, cmd)
+	_, err = runUnit(ctx, p.Tools, tool[0], unit, helperStopWait, cmd)
 	return err
 }
 
@@ -276,7 +279,9 @@ func (p *PostgresAdmin) scopedLogin(ctx context.Context, role string) (user, pas
 
 // Restore feeds a dump to psql in database, as a scoped login that acts as
 // role (the database's owner), stopping at the first error and in one
-// transaction.
+// transaction. The commit is part of what is fed, not --single-transaction's,
+// which also commits a dump cut short: psql cannot tell the end of its input
+// from an agent that died half way.
 func (p *PostgresAdmin) Restore(ctx context.Context, database, role string, r io.Reader) error {
 	if !ValidPGName(database) || !ValidPGName(role) {
 		return ErrInvalidDatabase
@@ -286,6 +291,15 @@ func (p *PostgresAdmin) Restore(ctx context.Context, database, role string, r io
 		return err
 	}
 	defer drop()
-	return p.run(ctx, PGClient{User: user, Password: pw, Role: role}, database, r, io.Discard,
-		"psql", "-X", "-q", "--no-psqlrc", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-")
+	done := "cg-restored-" + user
+	in := io.MultiReader(strings.NewReader("BEGIN;\n"), r, strings.NewReader("\nCOMMIT;\nSELECT '"+done+"';\n"))
+	out := NewTailBuffer(4 << 10)
+	if err := p.run(ctx, PGClient{User: user, Password: pw, Role: role}, database, in, out,
+		"psql", "-X", "-q", "--no-psqlrc", "-v", "ON_ERROR_STOP=1", "-f", "-"); err != nil {
+		return err
+	}
+	if !strings.Contains(string(out.Bytes()), done) {
+		return errors.New("the dump ends in the middle of a statement: nothing was restored")
+	}
+	return nil
 }

@@ -232,6 +232,9 @@ const (
 	scopedReadPrivileges  = "SELECT, SHOW VIEW"
 	scopedWritePrivileges = "SELECT, INSERT, UPDATE, DELETE, CREATE, DROP, INDEX, ALTER, " +
 		"CREATE TEMPORARY TABLES, LOCK TABLES, CREATE VIEW, SHOW VIEW"
+	// scopedProgramPrivileges, added to them, let a whole dump in, its
+	// triggers, routines and events included.
+	scopedProgramPrivileges = ", TRIGGER, CREATE ROUTINE, ALTER ROUTINE, EVENT"
 )
 
 // newScopedCredentials draws a cgq_<16 hex> name and a base64url password.
@@ -338,14 +341,21 @@ func (m *MariaDBAdmin) scopedAccount(ctx context.Context, database, privileges s
 }
 
 // DumpArgs is the mariadb-dump argv (after the binary) for database and,
-// optionally, some of its tables.
+// optionally, some of its tables. Of a whole database it takes the routines
+// and events too: mariadb-dump leaves them out in silence, and a restore
+// empties the database first, so they would be gone.
 func DumpArgs(database string, tables ...string) []string {
+	if len(tables) == 0 {
+		return []string{"--protocol=socket", "--single-transaction", "--routines", "--events", database}
+	}
 	return append([]string{"--protocol=socket", "--single-transaction", database}, tables...)
 }
 
 // dumpArgs is DumpArgs for this server (the protocol).
 func (m *MariaDBAdmin) dumpArgs(database string, tables ...string) []string {
-	return append([]string{m.protocolArg(), "--single-transaction", database}, tables...)
+	args := DumpArgs(database, tables...)
+	args[0] = m.protocolArg()
+	return args
 }
 
 // ImportArgs is the mariadb client argv for a sandboxed import (R-0.1):
@@ -409,6 +419,8 @@ func (c Credentials) valid() error {
 }
 
 // DumpAs writes a defaults file with as's credentials for this dump alone.
+// Routines and events stay out: the server refuses the whole dump to a user
+// who may read the tables and not those.
 func (m *MariaDBAdmin) DumpAs(ctx context.Context, as Credentials, database string, w io.Writer, tables ...string) error {
 	if !ValidDatabaseName(database) {
 		return ErrInvalidDatabase
@@ -422,7 +434,7 @@ func (m *MariaDBAdmin) DumpAs(ctx context.Context, as Credentials, database stri
 	if err != nil {
 		return err
 	}
-	args := append([]string{DefaultsArg(acct.DefaultsFile)}, m.dumpArgs(database, tables...)...)
+	args := append([]string{DefaultsArg(acct.DefaultsFile), m.protocolArg(), "--single-transaction", database}, tables...)
 	_, err = m.Tools.Run(ctx, Cmd{Name: "mariadb-dump", Args: args, Stdout: w, Timeout: DataTimeout})
 	return errors.Join(err, acct.Close())
 }
@@ -474,12 +486,12 @@ type ImportAs struct {
 	// CURRENT_USER, which is Site. Empty: the import falls back to a
 	// throwaway one-database account (SR-T7).
 	SitePassword string
-	// Triggers grants the scoped account TRIGGER too, with DEFINER clauses
-	// rewritten to CURRENT_USER: the restore test, whose database (and
-	// every object in it) is dropped with the account. Without it a
-	// trigger in the dump fails the import, as before (a staged migration,
-	// whose tables move into the site's database).
-	Triggers bool
+	// Programs lets the scoped account create triggers, routines and events
+	// too, with DEFINER clauses rewritten to CURRENT_USER: the restore test,
+	// whose database (and every object in it) is dropped with the account.
+	// Without it one of them in the dump fails the import, as before (a
+	// staged migration, whose tables move into the site's database).
+	Programs bool
 }
 
 // definer is the DEFINER every clause of the dump is rewritten to.
@@ -566,16 +578,16 @@ func (m *MariaDBAdmin) importActor(ctx context.Context, database string, as Impo
 		acct, err = m.loginAccount(Credentials{User: as.Site, Password: as.SitePassword})
 		return acct, "CURRENT_USER", false, err
 	case as.Site != "" && m.Remote != nil:
-		// Fallback: a throwaway account on the external server, with TRIGGER
-		// so the dump's triggers and views import (owned by this account,
+		// Fallback: a throwaway account on the external server, with the
+		// privileges for the dump's triggers and routines to import (owned by this account,
 		// which is dropped — the caller warns about them).
-		acct, err = m.scopedAccount(ctx, database, scopedWritePrivileges+", TRIGGER")
+		acct, err = m.scopedAccount(ctx, database, scopedWritePrivileges+scopedProgramPrivileges)
 		return acct, "CURRENT_USER", true, err
 	case as.Site != "":
 		acct, err = m.borrow(ctx, as.Site)
 		return acct, m.definerOf(as), false, err
-	case as.Triggers:
-		acct, err = m.scopedAccount(ctx, database, scopedWritePrivileges+", TRIGGER")
+	case as.Programs:
+		acct, err = m.scopedAccount(ctx, database, scopedWritePrivileges+scopedProgramPrivileges)
 		return acct, m.definerOf(as), false, err
 	default:
 		acct, err = m.ScopedAccount(ctx, database, false)

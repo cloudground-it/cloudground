@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cloudground-it/cloudground/internal/engine/nginx"
 	"github.com/cloudground-it/cloudground/internal/install/managed"
 )
 
@@ -18,6 +19,8 @@ import (
 // installer on a server compares like with like (SPEC §8). One deliberate
 // change since (R-10.1): the comment lines of sysctl.conf, logrotate.conf,
 // sshd.conf and renew-hook.sh are new text; their settings are the same.
+// Another in v1.2.0: the panel's own port speaks HTTP/2, spelled as each
+// nginx takes it.
 
 func golden(t *testing.T, distro, name string) string {
 	t.Helper()
@@ -53,15 +56,16 @@ func TestGoldenRenders(t *testing.T) {
 				t.Errorf("%s: %s differs from what install.sh wrote", distro, path)
 			}
 		}
-		if got := render(t, managed.Vhost, Vars{QUIC: true}); got != golden(t, distro, "vhost.quic") {
+		h2 := nginx.HasHTTP2Directive(golden(t, distro, "nginx-version"))
+		if got := render(t, managed.Vhost, Vars{QUIC: true, HTTP2Directive: h2}); got != golden(t, distro, "vhost.quic") {
 			t.Errorf("%s: the vhost with HTTP/3 differs:\n%s", distro, got)
 		}
-		if got := render(t, managed.Vhost, Vars{QUIC: false}); got != golden(t, distro, "vhost.noquic") {
+		if got := render(t, managed.Vhost, Vars{QUIC: false, HTTP2Directive: h2}); got != golden(t, distro, "vhost.noquic") {
 			t.Errorf("%s: the vhost without HTTP/3 differs:\n%s", distro, got)
 		}
 		// What the distribution's own nginx got: the probe is nginx -V.
 		native := strings.TrimSpace(golden(t, distro, "quic")) == "quic"
-		if got := render(t, managed.Vhost, Vars{QUIC: native}); got != golden(t, distro, "vhost.native") {
+		if got := render(t, managed.Vhost, Vars{QUIC: native, HTTP2Directive: h2}); got != golden(t, distro, "vhost.native") {
 			t.Errorf("%s: the vhost for this distribution's nginx differs", distro)
 		}
 		stock := golden(t, distro, "nginx.conf.stock")

@@ -39,9 +39,13 @@ type pullConn struct {
 	ssh     *ssh.Client
 	sftp    *sftp.Client
 	hostKey string
+	stop    func() bool // no longer ends the connection with the request
 }
 
 func (c *pullConn) Close() {
+	if c.stop != nil {
+		c.stop()
+	}
 	if c.sftp != nil {
 		c.sftp.Close()
 	}
@@ -56,9 +60,31 @@ var pullDial = func(ctx context.Context, network, addr string) (net.Conn, error)
 	return d.DialContext(ctx, network, addr)
 }
 
+// How long the old host may take to sign the account in, and stay silent
+// after that; it is asked for a sign of life more often. Variables for the
+// tests.
+var (
+	pullSignIn    = time.Minute
+	pullSilence   = 3 * time.Minute
+	pullKeepalive = 30 * time.Second
+)
+
+// lively is a connection that fails once the other side has been silent for
+// pullSilence.
+type lively struct{ net.Conn }
+
+func (c lively) Read(b []byte) (int, error) {
+	if err := c.SetReadDeadline(time.Now().Add(pullSilence)); err != nil {
+		return 0, err
+	}
+	return c.Conn.Read(b)
+}
+
 // connect opens SSH and SFTP to the old host, checking its key against the
-// pin when there is one.
-func connect(ctx context.Context, p rpc.PullParams) (*pullConn, error) {
+// pin when there is one. The connection ends with ctx, and by itself when
+// the old host goes silent: the call holds the site's lock, and would keep
+// it until the agent restarts.
+func connect(ctx context.Context, p rpc.PullParams) (_ *pullConn, err error) {
 	var auth []ssh.AuthMethod
 	if p.PrivateKey != "" {
 		signer, err := ssh.ParsePrivateKey([]byte(p.PrivateKey))
@@ -96,9 +122,27 @@ func connect(ctx context.Context, p rpc.PullParams) (*pullConn, error) {
 	if err != nil {
 		return nil, agentrpc.Invalid("cannot reach %s: %v", addr, err)
 	}
-	cc, chans, reqs, err := ssh.NewClientConn(raw, addr, cfg)
+	stop := context.AfterFunc(ctx, func() { raw.Close() })
+	slow := time.AfterFunc(pullSignIn, func() { raw.Close() })
+	defer func() {
+		var ne net.Error
+		if late := !slow.Stop(); err != nil && (late || errors.As(err, &ne) && ne.Timeout()) {
+			err = agentrpc.Invalid("%s does not answer as an SSH server", addr)
+		}
+		if err != nil {
+			stop()
+			raw.Close()
+			if ctx.Err() != nil {
+				err = ctx.Err()
+			}
+		}
+	}()
+	cc, chans, reqs, err := ssh.NewClientConn(lively{raw}, addr, cfg)
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return nil, err
+	}
 	if err != nil {
-		raw.Close()
 		if seen != "" && p.HostKey != "" && seen != p.HostKey {
 			return nil, agentrpc.Invalid("the host's key is %s, not the one given: refusing to connect", seen)
 		}
@@ -110,7 +154,16 @@ func connect(ctx context.Context, p rpc.PullParams) (*pullConn, error) {
 		client.Close()
 		return nil, agentrpc.Invalid("the account has no SFTP: %v", err)
 	}
-	return &pullConn{ssh: client, sftp: sc, hostKey: seen}, nil
+	go func() {
+		t := time.NewTicker(pullKeepalive)
+		defer t.Stop()
+		for range t.C {
+			if _, _, err := client.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+				return
+			}
+		}
+	}()
+	return &pullConn{ssh: client, sftp: sc, hostKey: seen, stop: stop}, nil
 }
 
 // pullEntry is one entry of the old site's folder.
@@ -274,15 +327,18 @@ func (o *Ops) PullMigration(ctx context.Context, p rpc.PullParams) (res rpc.Pull
 		return res, fmt.Errorf("copy the old site's files: %w", err)
 	}
 	res = rpc.PullResult{Archive: archive, Files: files, Bytes: bytes, HostKey: c.hostKey}
+	// The dump's size is known only once it is here, and the import copies
+	// it again.
+	room := min(lim.MaxBytes, (free-lim.Reserve-2*bytes)/2)
 	switch p.DB {
 	case "file":
 		res.SQL = sqlRel
-		if err := copyRemote(ctx, c.sftp, p.SQLPath, r, res.SQL); err != nil {
+		if err := copyRemote(ctx, c.sftp, p.SQLPath, r, res.SQL, room); err != nil {
 			return res, fmt.Errorf("copy the database dump: %w", err)
 		}
 	case "dump":
 		res.SQL = sqlRel
-		if err := dumpRemote(ctx, c, path.Join(real, "wp-config.php"), r, res.SQL); err != nil {
+		if err := dumpRemote(ctx, c, path.Join(real, "wp-config.php"), r, res.SQL, room); err != nil {
 			return res, err
 		}
 	}
@@ -347,7 +403,7 @@ func writeArchive(ctx context.Context, sc *sftp.Client, real string, entries []p
 }
 
 // copyRemote copies a file of the old host into the site's tree.
-func copyRemote(ctx context.Context, sc *sftp.Client, remote string, r *sitefs.Root, rel string) error {
+func copyRemote(ctx context.Context, sc *sftp.Client, remote string, r *sitefs.Root, rel string, room int64) error {
 	src, err := sc.Open(remote)
 	if err != nil {
 		return agentrpc.Invalid("%s cannot be read on the old host", remote)
@@ -357,8 +413,30 @@ func copyRemote(ctx context.Context, sc *sftp.Client, remote string, r *sitefs.R
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(f, ctxReader{ctx, src})
+	_, err = io.Copy(&roomWriter{w: f, left: room}, ctxReader{ctx, src})
 	return errors.Join(err, f.Sync(), f.Close())
+}
+
+// roomWriter fails past left bytes: the disk is the databases' and every
+// site's.
+type roomWriter struct {
+	w    io.Writer
+	left int64
+	full bool
+	stop func() // ends what writes: a remote command waits for its reader
+}
+
+var errNoRoom = agentrpc.Invalid("the old site's database does not fit in the space free on this server")
+
+func (w *roomWriter) Write(p []byte) (int, error) {
+	if int64(len(p)) > w.left {
+		if w.full = true; w.stop != nil {
+			w.stop()
+		}
+		return 0, errNoRoom
+	}
+	w.left -= int64(len(p))
+	return w.w.Write(p)
 }
 
 type ctxReader struct {
@@ -412,12 +490,12 @@ func dumpCommand(name, host string) string {
 	default:
 		args = append(args, "-h", shellQuote(h))
 	}
-	return strings.Join(append(args, shellQuote(name)), " ")
+	return strings.Join(append(args, "--", shellQuote(name)), " ")
 }
 
 // dumpRemote runs mysqldump on the old host with the database settings of
 // its wp-config.php, its output streamed into the site's tree.
-func dumpRemote(ctx context.Context, c *pullConn, config string, r *sitefs.Root, rel string) error {
+func dumpRemote(ctx context.Context, c *pullConn, config string, r *sitefs.Root, rel string, room int64) error {
 	cf, err := c.sftp.Open(config)
 	if err != nil {
 		return agentrpc.Invalid("the old site has no wp-config.php to read its database from")
@@ -442,7 +520,8 @@ func dumpRemote(ctx context.Context, c *pullConn, config string, r *sitefs.Root,
 	}
 	var stderr strings.Builder
 	sess.Stdin = strings.NewReader("[client]\nuser=" + optionValue(user) + "\npassword=" + optionValue(password) + "\n")
-	sess.Stdout = f
+	out := &roomWriter{w: f, left: room, stop: func() { sess.Close() }}
+	sess.Stdout = out
 	sess.Stderr = &limitedWriter{b: &stderr, n: 4096}
 	done := make(chan error, 1)
 	go func() { done <- sess.Run(dumpCommand(name, host)) }()
@@ -453,6 +532,9 @@ func dumpRemote(ctx context.Context, c *pullConn, config string, r *sitefs.Root,
 		err = ctx.Err()
 	}
 	cerr := errors.Join(f.Sync(), f.Close())
+	if err != nil && out.full {
+		return errNoRoom
+	}
 	if err != nil {
 		return agentrpc.Invalid("mysqldump failed on the old host: %s", strings.TrimSpace(stderr.String()))
 	}

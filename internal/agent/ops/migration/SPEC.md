@@ -58,7 +58,8 @@ releases: the rollback target must be known before anything changes.
 `Archive` and `SQL` are paths in the site's tree (`"/a/../b"` is `b`). Each
 is **staged**: opened through the site's `sitefs.Root` with `O_NOFOLLOW`
 (a symlink at the name is refused, a link on the way is confined beneath the
-site), checked to be a non-empty regular file, and copied into a fresh
+site), checked to be a non-empty regular file whose size fits in the free space
+but the reserve (its size, not its blocks: the copy has no holes), and copied into a fresh
 directory of the agent's root-only work directory (`WorkDir/migration-*`,
 0700). From then on root reads only the copies, which the site user cannot
 reach. A copy that grows past `Limits.MaxBytes` (a file the tenant keeps
@@ -287,7 +288,10 @@ count with the task.
 DB, SQLPath, ReleaseID}` (internal/api SPEC §10.1). The agent connects with
 `golang.org/x/crypto/ssh` (password, keyboard-interactive answering the
 password, or the key, held in memory: never written to a file) and
-`github.com/pkg/sftp`, with a 30 s dial timeout. `HostKey`, when given, must
+`github.com/pkg/sftp`, with a 30 s dial timeout and 60 s to sign in. The
+connection ends with the request, and by itself after 3 minutes of silence
+(the agent asks for a sign of life every 30 s): the call holds the site's lock.
+`HostKey`, when given, must
 be the SHA-256 fingerprint of the key the host shows (`ssh.FingerprintSHA256`),
 else the call fails before authenticating; the fingerprint seen is always
 in the result.
@@ -311,9 +315,11 @@ in the result.
   `DB_PASSWORD` and `DB_HOST` from its `define()` lines (missing → `invalid`)
   and runs `mysqldump --defaults-extra-file=/dev/stdin --single-transaction
   --quick --no-tablespaces --default-character-set=utf8mb4 -h <host> [-P
-  <port>] <name>` in a session, the `[client]` user and password written to
+  <port>] -- <name>` in a session, the `[client]` user and password written to
   its standard input, its output streamed to that `.sql` (the arguments
-  single-quoted for the remote shell). A failure removes what was written.
+  single-quoted for the remote shell). The `.sql` may take half of what is free
+  beyond the reserve and twice the files (the import copies it again): past that
+  the copy stops (`invalid`). A failure removes what was written.
   The result names the two paths, relative to the site's root.
 - **PullCleanup** removes `tmp/cg-pull-<release>.*` of the site (a missing
   one is no error).

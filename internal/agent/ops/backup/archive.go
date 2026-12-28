@@ -452,31 +452,36 @@ func (o *Ops) restorePaths(ctx context.Context, repo host.Repo, s state.Site, id
 
 // putBack copies src of tree to a dot-named temporary beside rel in live,
 // then renames it into place: a file in one rename, a folder after its live
-// copy is renamed aside (and removed once the new one is in).
+// copy is renamed aside (and removed once the new one is in). No folder on
+// the way may be a link: the site's own could lead into its .ssh, and what a
+// snapshot has there would become its keys.
 func putBack(tree *sitefs.Root, src string, live *sitefs.Root, rel string) error {
-	parent := path.Dir(rel)
-	if parent != "." {
-		if err := live.MkdirAll(parent, 0o750); err != nil {
+	if parent := path.Dir(rel); parent != "." {
+		dir, err := live.MkdirStrict(parent, 0o750)
+		if errors.Is(err, sitefs.ErrSymlink) {
+			return agentrpc.Invalid("%s is behind a link; refusing to follow it", rel)
+		}
+		if err != nil {
 			return err
 		}
+		defer dir.Close()
+		live, rel = dir, path.Base(rel)
 	}
-	tmpName, err := dotName(".cg-restore-")
+	tmp, err := dotName(".cg-restore-")
 	if err != nil {
 		return err
 	}
-	tmp := path.Join(parent, tmpName)
 	if err := sitefs.CopyTree(tree, src, live, tmp); err != nil {
 		live.RemoveAll(tmp)
 		return err
 	}
 	cur, err := live.Lstat(rel)
 	if err == nil && cur.IsDir() {
-		oldName, err := dotName(".cg-old-")
+		old, err := dotName(".cg-old-")
 		if err != nil {
 			live.RemoveAll(tmp)
 			return err
 		}
-		old := path.Join(parent, oldName)
 		if err := live.Rename(rel, old, 0); err != nil {
 			live.RemoveAll(tmp)
 			return err

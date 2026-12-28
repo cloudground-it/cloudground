@@ -88,6 +88,10 @@ func TestStagingPushChecksInOrder(t *testing.T) {
 	if job.Kind != "staging.database-push" || job.SiteID != prod.ID {
 		t.Errorf("job = %s on site %d", job.Kind, job.SiteID)
 	}
+	// Until it ends the copy is at work: nothing compares or merges it.
+	if err := s.stagingSvc().ready(prod, stg); err == nil {
+		t.Error("the copy counts as free while its tables are being pushed")
+	}
 	events, _ := s.Store.ListAuditEvents(10)
 	if len(events) == 0 || events[0].Action != "staging.database-push" || events[0].Subject != prod.Domain || events[0].Detail != "wp_posts,wp_options" {
 		t.Errorf("audit = %+v", events)

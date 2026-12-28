@@ -30,7 +30,7 @@ func TestImportAs(t *testing.T) {
 		"site_3":               {Site: "site_3"},
 		"shop":                 {Site: "admin"},
 		"logs":                 {},
-		"cgv_0123456789abcdef": {Triggers: true},
+		"cgv_0123456789abcdef": {Programs: true},
 		"cgm_0123456789abcdef": {},
 	} {
 		if got := f.o.importAs(context.Background(), db); got != want {

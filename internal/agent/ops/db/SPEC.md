@@ -217,12 +217,13 @@ Helpers (exported for backup, restore, staging and migration):
     password only for that user, never one the request names otherwise. The
     administrator is never used to run a dump — only to create and drop a
     throwaway account. Without a password for that account the import falls
-    back to a throwaway account scoped to the one database (with `TRIGGER`),
+    back to a throwaway account scoped to the one database (with `TRIGGER`,
+    `EVENT` and the routine privileges),
     `DEFINER` CURRENT_USER, and the task result/log says plainly that any
     triggers, views or routines it imported will not run until they are
     recreated;
-  - the restore test's `cgv_` database: a scoped account with `TRIGGER`
-    too (the database and its objects are dropped with it);
+  - the restore test's `cgv_` database: a scoped account with `TRIGGER`,
+    `EVENT` and the routine privileges too (the database and its objects are dropped with it);
   - a staged migration's `cgm_` database: a scoped account without
     `TRIGGER`, as before (its tables are renamed into the site's database,
     which a table with triggers cannot be).

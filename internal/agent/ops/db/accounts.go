@@ -811,7 +811,7 @@ func (o *Ops) DropSite(ctx context.Context, siteID int64) error {
 func (o *Ops) importAs(ctx context.Context, database string) host.ImportAs {
 	switch {
 	case strings.HasPrefix(database, "cgv_"):
-		return host.ImportAs{Triggers: true}
+		return host.ImportAs{Programs: true}
 	case scratchNameRe.MatchString(database):
 		return host.ImportAs{}
 	}

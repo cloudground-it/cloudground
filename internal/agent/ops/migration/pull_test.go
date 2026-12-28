@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -207,7 +209,7 @@ func TestWPDatabaseAndDumpCommand(t *testing.T) {
 	if _, _, _, _, err := WPDatabase("<?php // nothing"); err == nil {
 		t.Fatal("a config without a database passed")
 	}
-	if got := dumpCommand("wp'db", "db.internal:3307"); !strings.Contains(got, `-h 'db.internal' -P '3307' 'wp'\''db'`) || !strings.Contains(got, "--defaults-extra-file=/dev/stdin") {
+	if got := dumpCommand("wp'db", "db.internal:3307"); !strings.Contains(got, `-h 'db.internal' -P '3307' -- 'wp'\''db'`) || !strings.Contains(got, "--defaults-extra-file=/dev/stdin") {
 		t.Fatalf("command %s", got)
 	}
 	if got := dumpCommand("wp", "localhost:/run/mysqld/mysqld.sock"); !strings.Contains(got, `-S '/run/mysqld/mysqld.sock'`) {
@@ -215,5 +217,65 @@ func TestWPDatabaseAndDumpCommand(t *testing.T) {
 	}
 	if optionValue(`a"b\c`) != `"a\"b\\c"` {
 		t.Fatalf("option value %s", optionValue(`a"b\c`))
+	}
+}
+
+// A host that takes the connection and never speaks, and one that stops
+// speaking, end with the request or by themselves: the pull holds the
+// site's lock.
+func TestPullEndsWithASilentHost(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	p := rpc.PullParams{Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, User: "u", Password: "p"}
+	defer func(a, b time.Duration) { pullSignIn, pullSilence = a, b }(pullSignIn, pullSilence)
+	for name, tc := range map[string]struct {
+		request, signIn, silence time.Duration
+		want                     string
+	}{
+		"the request ends":    {50 * time.Millisecond, time.Minute, time.Minute, "deadline exceeded"},
+		"no sign-in in time":  {time.Minute, 50 * time.Millisecond, time.Minute, "does not answer as an SSH server"},
+		"silent for too long": {time.Minute, time.Minute, 50 * time.Millisecond, "does not answer as an SSH server"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pullSignIn, pullSilence = tc.signIn, tc.silence
+			ctx, cancel := context.WithTimeout(context.Background(), tc.request)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() { _, err := connect(ctx, p); done <- err }()
+			select {
+			case err := <-done:
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("err = %v, want %q", err, tc.want)
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("still waiting for the old host")
+			}
+		})
+	}
+}
+
+// What the database takes is known only as it comes: past the room there
+// is, the copy stops, and so does what writes it.
+func TestRoomWriter(t *testing.T) {
+	var got strings.Builder
+	stopped := false
+	w := &roomWriter{w: &got, left: 5, stop: func() { stopped = true }}
+	if _, err := w.Write([]byte("1234")); err != nil || stopped {
+		t.Fatal(err)
+	}
+	if _, err := w.Write([]byte("56")); !errors.Is(err, errNoRoom) || !stopped || !w.full || got.String() != "1234" {
+		t.Fatalf("err = %v, stopped %v, wrote %q", err, stopped, got.String())
 	}
 }

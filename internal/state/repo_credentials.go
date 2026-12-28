@@ -3,7 +3,7 @@ package state
 import (
 	"context"
 	"database/sql"
-	"regexp"
+	"strings"
 )
 
 // A backup repository's URL can carry a password (rest:https://user:pw@host/),
@@ -16,17 +16,36 @@ import (
 // sealedRepoPassword stands for a sealed password in a stored URL.
 const sealedRepoPassword = "{sealed}"
 
-// repoPasswordRe finds the password of a URL's userinfo.
-var repoPasswordRe = regexp.MustCompile(`(://[^/@:\s]*:)([^/@\s]+)@`)
+// RepoPassword is where the password of a repository's URL is, start and end,
+// both 0 when it has none: from the first ":" of the userinfo to its end, the
+// last "@" before the path. A user name (an e-mail address, say) and a
+// password may themselves hold an "@".
+func RepoPassword(repo string) (start, end int) {
+	_, rest, ok := strings.Cut(repo, "://")
+	if !ok {
+		return 0, 0
+	}
+	authority, _, _ := strings.Cut(rest, "/")
+	at := strings.LastIndexByte(authority, '@')
+	if at < 0 {
+		return 0, 0
+	}
+	colon := strings.IndexByte(authority[:at], ':')
+	if colon < 0 || colon+1 == at {
+		return 0, 0
+	}
+	base := len(repo) - len(rest)
+	return base + colon + 1, base + at
+}
 
 // splitRepo returns repo with its password replaced by sealedRepoPassword,
 // and the password ("" when it has none, or holds only the placeholder).
 func splitRepo(repo string) (stored, password string) {
-	m := repoPasswordRe.FindStringSubmatchIndex(repo)
-	if m == nil || repo[m[4]:m[5]] == sealedRepoPassword {
+	start, end := RepoPassword(repo)
+	if end == 0 || repo[start:end] == sealedRepoPassword {
 		return repo, ""
 	}
-	return repo[:m[4]] + sealedRepoPassword + repo[m[5]:], repo[m[4]:m[5]]
+	return repo[:start] + sealedRepoPassword + repo[end:], repo[start:end]
 }
 
 // repoSecretName names the sealed password of the stored URL: two URLs that
@@ -65,19 +84,21 @@ func (s *Store) openRepo(stored string) (string, error) {
 
 // openRepoFrom is openRepo reading the secret through q.
 func (s *Store) openRepoFrom(q rowQuerier, stored string) (string, error) {
-	m := repoPasswordRe.FindStringSubmatchIndex(stored)
-	if m == nil || stored[m[4]:m[5]] != sealedRepoPassword || s.key == nil {
+	// Not RepoPassword: before v1.2.0 only what came before the first "@" of
+	// a password was sealed, and the rest follows the placeholder.
+	before, after, sealed := strings.Cut(stored, ":"+sealedRepoPassword+"@")
+	if !sealed || s.key == nil {
 		return stored, nil
 	}
 	password, err := s.secretFrom(q, repoSecretName(stored))
 	if err != nil || password == "" {
 		return stored, err
 	}
-	return stored[:m[4]] + password + stored[m[5]:], nil
+	return before + ":" + password + "@" + after, nil
 }
 
-// sealRepoCredentials seals the repository passwords still in plaintext in
-// panel_settings and backups (written before they were sealed). It reports
+// sealRepoCredentials seals the repository passwords still in plaintext, or
+// sealed in part, in panel_settings and backups. It reports
 // whether it changed anything, so the file is compacted.
 func (s *Store) sealRepoCredentials() (moved bool, err error) {
 	tx, err := s.db.Begin()
@@ -110,12 +131,17 @@ func (s *Store) sealRepoCredentials() (moved bool, err error) {
 		}
 	}
 	for _, repo := range repos {
-		stored, err := s.storedRepo(tx, repo)
+		// Whole again first: one sealed in part is sealed anew.
+		open, err := s.openRepoFrom(tx, repo)
 		if err != nil {
 			return false, err
 		}
-		if stored == repo {
+		if stored, _ := splitRepo(open); stored == repo {
 			continue
+		}
+		stored, err := s.storedRepo(tx, open)
+		if err != nil {
+			return false, err
 		}
 		for _, q := range []string{
 			`UPDATE panel_settings SET backup_repository=? WHERE backup_repository=?`,

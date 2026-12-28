@@ -50,7 +50,7 @@ func (o *Ops) SelfUpdate(ctx context.Context, p rpc.SelfUpdateParams) (rpc.SelfU
 		return rpc.SelfUpdateResult{}, agentrpc.Conflict("an update is already running")
 	}
 	defer o.updateMu.Unlock()
-	if g, err := o.Systemd.UnitProps(ctx, GuardUnit); err == nil && (g.ActiveState == "active" || g.ActiveState == "activating") {
+	if o.guardRuns(ctx) {
 		return rpc.SelfUpdateResult{}, agentrpc.Conflict("the previous update is still being applied")
 	}
 
@@ -82,6 +82,12 @@ func (o *Ops) SelfUpdate(ctx context.Context, p rpc.SelfUpdateParams) (rpc.SelfU
 	if err == nil {
 		err = o.Systemd.StartTransient(ctx, GuardUnit, "CloudGround update guard: restart on "+m.Version+", roll back if unhealthy", argv)
 	}
+	if err != nil && !errors.Is(err, host.ErrUnitExists) && o.guardRuns(context.WithoutCancel(ctx)) {
+		// Only the answer was lost. With the old files back under it, the
+		// guard would find them healthy and record this version as run.
+		o.log().Warn("self-update: the guard started, though systemd's answer did not arrive", "err", err)
+		err = nil
+	}
 	if err != nil {
 		if rerr := plan.restoreFiles(); rerr != nil {
 			o.log().Error("self-update: the swap could not be undone", "err", rerr)
@@ -94,6 +100,12 @@ func (o *Ops) SelfUpdate(ctx context.Context, p rpc.SelfUpdateParams) (rpc.SelfU
 	}
 	o.log().Info("self-update handed to the guard", "version", m.Version, "previous", version.Version)
 	return rpc.SelfUpdateResult{UpdatedTo: m.Version, Restarted: true}, nil
+}
+
+// guardRuns reports whether an update's guard is at work.
+func (o *Ops) guardRuns(ctx context.Context) bool {
+	g, err := o.Systemd.UnitProps(ctx, GuardUnit)
+	return err == nil && (g.ActiveState == "active" || g.ActiveState == "activating")
 }
 
 // releaseTag is the release to install: the one requested, or the newest

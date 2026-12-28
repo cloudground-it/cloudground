@@ -263,6 +263,11 @@ func (st stagingService) Recreate(ctx context.Context, actor string, prod state.
 	if err != nil {
 		return jobs.Task{}, refuse(probNotFound, "this site has no staging copy to recreate")
 	}
+	stagingMu.Lock()
+	defer stagingMu.Unlock()
+	if err := st.disposable(prod, old); err != nil {
+		return jobs.Task{}, err
+	}
 	// What can fail before the old copy is gone is settled first.
 	root, err := srv.siteRoot(ctx, old.Domain)
 	if err != nil {
@@ -362,7 +367,7 @@ const (
 
 var copyJobs = map[string]string{
 	"staging.create": copyCloning, "staging.recreate": copyCloning, "staging.update": copyUpdating,
-	"staging.merge": copyMerging, "staging.undo": copyMerging, "deploy.safe-push": copyMerging,
+	"staging.merge": copyMerging, "staging.undo": copyMerging, "deploy.safe-push": copyMerging, "staging.database-push": copyMerging,
 }
 
 // busy is what is being done to each of prod's copies, by the copy's number.
@@ -442,7 +447,7 @@ func (st stagingService) PushDatabase(ctx context.Context, actor string, prod st
 	// Both sites' locks and the repository's: one restic process on it,
 	// and no scheduled backup of production while its tables change.
 	locks := append(siteLocks(prod.ID, stg.ID), jobs.RepoLock(repo))
-	task, err := srv.startJob(jobReq{kind: "staging.database-push", siteID: prod.ID, locks: locks},
+	task, err := srv.startJob(jobReq{kind: "staging.database-push", siteID: prod.ID, locks: locks, payload: stagingPayload{StagingID: stg.ID}},
 		func(ctx context.Context, prod state.Site, progress func(int, string)) error {
 			return st.pushTables(ctx, prod, stg.ID, req.Tables, repo, password, progress)
 		})

@@ -729,7 +729,7 @@
     "remove": {
       "action": "Supprimer la copie",
       "title": "Supprimer « {copy} » ?",
-      "hint": "Les fichiers, la base de données et l’adresse de la copie sont supprimés. La production ne change pas."
+      "hint": "Les fichiers, la base de données et l’adresse de la copie sont supprimés. La production ne change pas. Si vous aviez fusionné cette copie dans la production, cette fusion ne pourra plus être annulée."
     }
   },
   "guard": {

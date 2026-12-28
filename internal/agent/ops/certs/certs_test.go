@@ -5,6 +5,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -327,6 +328,85 @@ func TestCustomCertificate(t *testing.T) {
 	}
 	if len(f.renders) != 2 {
 		t.Fatalf("renders %v", f.renders)
+	}
+}
+
+// nginx reads all certificates at once: a pair the site could not be applied
+// with goes, and the one before it comes back.
+func TestCustomCertificateThatFailsGoesBack(t *testing.T) {
+	f := newFixture(t)
+	s := testSite()
+	dir := filepath.Join(f.Paths.CustomCertDir, s.Domain)
+	served := func() string {
+		b, _ := os.ReadFile(filepath.Join(dir, "fullchain.pem"))
+		k, _ := os.ReadFile(filepath.Join(dir, "privkey.pem"))
+		return string(b) + string(k)
+	}
+	render := f.Render
+	refuse := func(seen *[]string) {
+		f.Render = func(ctx context.Context, s state.Site) ([]rpc.ManagedFile, error) {
+			*seen = append(*seen, served())
+			if len(*seen) == 1 {
+				return nil, errors.New("nginx: ee key too small")
+			}
+			return render(ctx, s)
+		}
+	}
+	first, firstKey := selfSigned(t, s.Domain, time.Now().Add(90*24*time.Hour))
+	next, nextKey := selfSigned(t, s.Domain, time.Now().Add(91*24*time.Hour))
+	try := func(p rpc.CustomCertParams, during, after string) {
+		t.Helper()
+		var seen []string
+		refuse(&seen)
+		p.Site = s
+		if _, err := f.CustomCertificate(context.Background(), p); err == nil {
+			t.Fatal("a site that cannot be applied is no error")
+		}
+		if len(seen) != 2 || seen[0] != during || seen[1] != after || served() != after {
+			t.Fatalf("rendered %d times; the served pair is not the one before", len(seen))
+		}
+		if left, _ := filepath.Glob(filepath.Join(f.Paths.CustomCertDir, ".*")); len(left) != 0 {
+			t.Fatalf("left %v", left)
+		}
+	}
+	try(rpc.CustomCertParams{Fullchain: first, Key: firstKey}, first+firstKey, "")
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Fatalf("a first certificate that failed left its folder: %v", err)
+	}
+	f.Render = render
+	if _, err := f.CustomCertificate(context.Background(), rpc.CustomCertParams{Site: s, Fullchain: first, Key: firstKey}); err != nil {
+		t.Fatal(err)
+	}
+	try(rpc.CustomCertParams{Fullchain: next, Key: nextKey}, next+nextKey, first+firstKey)
+	try(rpc.CustomCertParams{Remove: true}, "", first+firstKey)
+}
+
+// What Go accepts and OpenSSL refuses never reaches the disk.
+func TestWeakCertificatesAreRefused(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	small := &rsa.PublicKey{N: new(big.Int).Lsh(big.NewInt(1), 1023), E: 65537}
+	leaf := func(pub any, alg x509.SignatureAlgorithm) *x509.Certificate {
+		return &x509.Certificate{PublicKey: pub, SignatureAlgorithm: alg, RawSubject: []byte("site"), RawIssuer: []byte("ca")}
+	}
+	root := leaf(&key.PublicKey, x509.SHA1WithRSA)
+	root.RawIssuer = root.RawSubject
+	for name, tc := range map[string]struct {
+		c    *x509.Certificate
+		weak bool
+	}{
+		"RSA 1024":            {leaf(small, x509.SHA256WithRSA), true},
+		"RSA 2048":            {leaf(&key.PublicKey, x509.SHA256WithRSA), false},
+		"signed with SHA-1":   {leaf(&key.PublicKey, x509.SHA1WithRSA), true},
+		"a root of its own":   {root, false},
+		"EC P-256, SHA-256":   {leaf(&ecdsa.PublicKey{Curve: elliptic.P256()}, x509.ECDSAWithSHA256), false},
+		"EC signed with SHA1": {leaf(&ecdsa.PublicKey{Curve: elliptic.P256()}, x509.ECDSAWithSHA1), true},
+	} {
+		if got := tooWeak(tc.c); (got != "") != tc.weak {
+			t.Errorf("%s: %q", name, got)
+		}
 	}
 }
 

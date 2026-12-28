@@ -1273,6 +1273,17 @@ func (f *feat) backups(t *testing.T) {
 	h.check(t, "R-2.1: the secret key is the API user's alone", strings.TrimSpace(o+" "+m), "cloudground 600")
 	h.wp(f.fsu, f.fp, "option", "update", "cg_e2e_marker", "before-backup")
 	h.mustWriteAs(t, f.fp+"/cg-marker.txt", "before\n", f.fsu)
+	// A dump has no routines or events unless asked: the restore below, which
+	// empties the database first, once lost them.
+	programs := func() string {
+		return strings.Join(strings.Fields(h.run("mariadb", "-N", "-e", "SELECT CONCAT(ROUTINE_NAME, '@', DEFINER) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '"+h.api.site(f.fid).Config.Database.Name+
+			"' UNION SELECT CONCAT(EVENT_NAME, '@', DEFINER) FROM information_schema.EVENTS WHERE EVENT_SCHEMA = '"+h.api.site(f.fid).Config.Database.Name+"' ORDER BY 1").Out), " ")
+	}
+	for _, q := range []string{"CREATE PROCEDURE cg_e2e_proc() SELECT 1", "CREATE FUNCTION cg_e2e_func() RETURNS INT DETERMINISTIC RETURN 7", "CREATE EVENT cg_e2e_event ON SCHEDULE EVERY 1 YEAR STARTS '2099-01-01' DO SELECT 1"} {
+		h.wp(f.fsu, f.fp, "db", "query", q)
+	}
+	made := programs()
+	h.assert(t, "a procedure, a function and an event of the site exist before the backup", strings.Count(made, "@") >= 3, "%q", made)
 
 	// R-0.2: while this backup runs, the site user keeps replacing
 	// logs/db-latest.sql with a dump of their own (the real data plus a
@@ -1344,6 +1355,7 @@ func (f *feat) backups(t *testing.T) {
 	_, b = h.api.post(fmt.Sprintf("/api/backups/%d/restore", snap), fmt.Sprintf(`{"confirm":%q,"mode":"full"}`, f.fs))
 	h.check(t, "in-place restore succeeds", h.api.waitTask(taskID(b), 300*time.Second), "succeeded")
 	h.check(t, "restore brought the database back", h.wp(f.fsu, f.fp, "option", "get", "cg_e2e_marker").Trim(), "before-backup")
+	h.check(t, "restore brought its routines and events back, still the site's", programs(), made)
 	h.check(t, "R-3.6: the restored database is the snapshot's, without tables made since",
 		h.run("mariadb", "-N", "-e", "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='"+fdb+"' AND TABLE_NAME='cg_e2e_after'").Trim(), "0")
 	cleanAfter()

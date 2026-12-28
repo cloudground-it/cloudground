@@ -483,6 +483,15 @@ func (s *Server) markSiteError(id int64) {
 // copies if it is a production site (§3.3).
 func (svc siteService) Delete(actor string, target state.Site) (jobs.Task, error) {
 	srv := svc.srv
+	if target.StagingOf != 0 {
+		stagingMu.Lock()
+		defer stagingMu.Unlock()
+		if prod, err := srv.Store.GetSite(target.StagingOf); err == nil {
+			if err := srv.stagingSvc().disposable(prod, target); err != nil {
+				return jobs.Task{}, err
+			}
+		}
+	}
 	before := target.Status
 	srv.logIfErr(srv.setSiteStatus(target.ID, state.SiteDeleting), "setSiteStatus")
 

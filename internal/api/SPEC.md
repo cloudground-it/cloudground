@@ -1268,7 +1268,8 @@ release, then `SettleStagingMerge` `undone`. The merge is `failed`, with the rea
 after 3, 10 and 30 seconds (an agent that went down with the step is back by then), and
 even when the record cannot be written. When production cannot be put back `restored`
 is false, what was replaced is kept, the reconcile looks at which release is live, and
-the merge can be undone: that is the way out.
+the merge can be undone: that is the way out. The copy holds it: until then deleting the
+copy or making it again is refused (409), as while it is being merged.
 
 **A restart** resumes at the recorded step: `measure` and `save` start over (with a
 new release number), the others are repeated, which the agent allows; a merge that

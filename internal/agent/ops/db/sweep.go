@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/cloudground-it/cloudground/internal/agentrpc"
@@ -71,6 +72,16 @@ func (o *Ops) Sweep(ctx context.Context) error {
 	// An import cut short left a site account with a second password.
 	if err := o.MariaDB.Unborrow(ctx, o.tenantAccount(ctx)); err != nil {
 		errs = append(errs, err)
+	}
+	// A replacement cut short: what the database held before is whole in
+	// this file, and may be nowhere else.
+	points, _ := filepath.Glob(filepath.Join(o.WorkDir, "rollback", "*"))
+	for _, p := range points {
+		if strings.HasSuffix(p, partial) {
+			errs = append(errs, os.Remove(p))
+			continue
+		}
+		o.log().Warn("an operation on a database was cut short: what the database held before it is kept in this file; check the site, then delete the file", "file", p)
 	}
 	files, _ := filepath.Glob(filepath.Join(o.WorkDir, ".dbq-*.cnf"))
 	for _, f := range files {

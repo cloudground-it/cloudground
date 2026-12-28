@@ -729,7 +729,7 @@
     "remove": {
       "action": "Delete copy",
       "title": "Delete “{copy}”?",
-      "hint": "The copy’s files, database and address are deleted. Production doesn’t change."
+      "hint": "The copy’s files, database and address are deleted. Production doesn’t change. If you merged this copy into production, you can no longer undo that merge."
     }
   },
   "guard": {

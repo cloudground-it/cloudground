@@ -168,6 +168,33 @@ Hardening with no attack behind it:
 - Native Go fuzz targets cover the parsers and checks that feed root or rendered files.
 - CI runs govulncheck and npm audit.
 
+## Findings of the third review (December 2026)
+
+A third internal review, before v1.2.0, read the whole code again in four parts, looking this time
+for lost data as much as for ways in. The panel and the agent were also killed at every step of a
+staging merge. No way from a site to root or to another site was found.
+
+| Severity | What was wrong | What changed |
+| --- | --- | --- |
+| High | A database job stopped just as its safety copy was about to start took an empty copy for a good one, then put that back: the site's database was emptied. It concerned SQL imports, database restores and pushes of staging tables. | A stopped helper always fails, whatever `systemd-run` says, and an empty safety copy stops the job before anything changes. |
+| High | Backups left out a database's procedures, functions and events: `mariadb-dump` does, unless told otherwise, and says nothing. A restore empties the database first, so they were lost. | They are in every backup and safety copy, and the restore test creates them too. |
+| High | A certificate brought by hand that Go reads and OpenSSL refuses (a 1024-bit key, say) stayed on disk after the site failed to apply. nginx reads every certificate at once, so no site could be changed any more, and nginx would not have started again. | Such a certificate is refused with the reason. The pair changes in one rename, and the previous one comes back when the site cannot be applied. |
+| Medium | A site's code could leave a hook in the clone kept for git deploys, and the next deploy ran it with the deploy key at hand. During a deploy it could also read the key through `/proc`. | The clone is made anew each time, out of the site's reach, and the fetch runs in a user namespace of its own. |
+| Medium | A path restore, or a merge of a staging copy's uploads, followed a link made by the site on the way. It could lead to the site's `.ssh`, whose keys only an administrator gives. | No folder on the way may be a link. |
+| Medium | Deleting or recreating a staging copy also deleted what a half-failed merge needs to put production back. | It is refused until that merge is undone. |
+| Medium | A migration from an old host that takes the connection and says nothing held the site's lock until the agent restarted. | The connection ends with the request, and after three minutes of silence. |
+| Medium | A PostgreSQL restore whose input was cut short was committed as far as it had got, and reported as good. | The commit is the last thing sent, and its answer must come back. |
+| Low | A backup could read a database while another job was replacing it, and pass its restore test. | The two wait for each other. |
+| Low | A backup repository's password was shown to read-only accounts when it, or the user name before it, held an `@`. | The whole password is found, hidden and sealed. |
+| Low | Codes of the WordPress two-factor sign-in posted at the same moment counted as one try. | Tries of one account go one at a time. |
+
+Hardening with no attack behind it:
+- What an operation cut short leaves on disk is removed when the agent starts. What may be the only
+  copy of a site's files or database is kept, and named in the log.
+- The agent refuses to list a folder of more than 50,000 entries: reading them all could end it.
+- A migration checks that its files and its database fit on the disk before and while it copies.
+- An update whose guard started though systemd's answer was lost is no longer undone under it.
+
 ## Limits, stated plainly
 
 - No external audit yet.

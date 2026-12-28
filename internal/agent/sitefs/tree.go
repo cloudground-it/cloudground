@@ -94,7 +94,7 @@ func (r *Root) Walk(rel string, fn WalkFunc) error {
 }
 
 func walkDir(d *os.File, rel string, fn WalkFunc) error {
-	names, err := readNames(d)
+	names, err := readNames(d, maxNames)
 	if err != nil {
 		return pathErr("walk", rel, err)
 	}
@@ -160,7 +160,7 @@ func postEntry(dirfd int, name string, st *unix.Stat_t, fn func(int, string, *un
 		if err != nil {
 			return err
 		}
-		names, err := readNames(d)
+		names, err := readNames(d, maxNames)
 		if err != nil {
 			d.Close()
 			return err
@@ -296,7 +296,7 @@ func (c copier) dir(sdirfd int, sname string, st *unix.Stat_t, ddirfd int, dname
 		return err
 	}
 	defer d.Close()
-	names, err := readNames(s)
+	names, err := readNames(s, maxNames)
 	if err != nil {
 		return err
 	}

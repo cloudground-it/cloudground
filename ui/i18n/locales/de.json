@@ -729,7 +729,7 @@
     "remove": {
       "action": "Kopie löschen",
       "title": "„{copy}“ löschen?",
-      "hint": "Dateien, Datenbank und Adresse der Kopie werden gelöscht. Die Produktion ändert sich nicht."
+      "hint": "Dateien, Datenbank und Adresse der Kopie werden gelöscht. Die Produktion ändert sich nicht. Wurde diese Kopie in die Produktion übernommen, lässt sich das danach nicht mehr rückgängig machen."
     }
   },
   "guard": {

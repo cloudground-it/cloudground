@@ -357,8 +357,11 @@ cannot post it), else the form again.
   failed). The form shows the key and its link and takes both the mailed code
   (`cg2fa_mail`) and the app's code; both must match.
 
-Every POST counts: the sixth on one pending sign-in deletes it ("sign in
-again"). A wrong code also counts against the account
+Tries of one account go one at a time (`GET_LOCK`, 10 s, a name no other site
+can guess; the user's meta is read again once it is held): posted together they
+would all read the same count and add one to it. On a server without locks they
+are not held back. Every POST counts: the sixth on one pending sign-in deletes it
+("sign in again"). A wrong code also counts against the account
 (`cloudground_2fa_fails` = `<count>:<unix time>`): from the fifth on, the
 account waits 60 s, doubling with each further one up to an hour, before any
 code is checked, the right one included. A wrong code is also a failed sign-in for

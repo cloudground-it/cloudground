@@ -180,38 +180,9 @@ func (h HelperExec) Run(ctx context.Context, c Cmd) (Result, error) {
 	}
 	svc := h.HelperService(c, path, timeout)
 	wait := c.Interrupt + helperStopWait
-
-	// The run's deadline and cancellation are the agent's, as OSExec's
-	// are; systemd-run itself runs on a context they do not end. The tool
-	// is not systemd-run's child: killing systemd-run would leave it
-	// running, and with --pipe it would write into closed pipes. So the
-	// unit is stopped (SIGKILL, or SIGINT and the grace with Interrupt)
-	// while systemd-run is still up, and systemd-run returns on its own
-	// once the unit has gone; only past wait is it killed.
-	tctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
-	defer kill()
-	finished := make(chan struct{})
-	stopped := make(chan struct{})
-	go func() {
-		defer close(stopped)
-		select {
-		case <-finished:
-		case <-tctx.Done():
-			stopUnitUntil(tctx, h.Exec, svc.Unit, wait, finished, kill)
-		}
-	}()
-	res, err := h.Exec.Run(runCtx, Cmd{Name: "systemd-run", Args: ServiceArgs(svc),
+	res, err := runUnit(ctx, h.Exec, c.Name, svc.Unit, wait, Cmd{Name: "systemd-run", Args: ServiceArgs(svc),
 		Env:   []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LANG=C.UTF-8"},
-		Stdin: stdin, Stdout: c.Stdout, Timeout: timeout + wait + time.Minute})
-	close(finished)
-	<-stopped
-	// Whatever systemd-run says: for a unit stopped before its process
-	// started it exits 0, and a dump nobody made would count as one.
-	if ctxErr := tctx.Err(); ctxErr != nil {
-		return res, fmt.Errorf("%s: %w", c.Name, ctxErr)
-	}
+		Stdin: stdin, Stdout: c.Stdout, Timeout: timeout})
 	if errors.Is(err, ErrStdoutTooLarge) {
 		// systemd-run was killed for printing past the limit; the unit
 		// would run on.
@@ -225,6 +196,43 @@ func (h HelperExec) Run(ctx context.Context, c Cmd) (Result, error) {
 		// systemd-run exits with the tool's status (--wait); the error
 		// names the tool, as OSExec's does.
 		return res, &ExitError{Name: c.Name, Code: ee.Code, Stderr: ee.Stderr}
+	}
+	return res, err
+}
+
+// runUnit runs c, a systemd-run that waits for unit, and ends the unit with
+// the run: past c.Timeout, or when ctx ends, it fails with the context's
+// error under the tool's name.
+//
+// systemd-run itself runs on a context those do not end. The tool is not
+// systemd-run's child: killing systemd-run would leave it running, and with
+// --pipe it would write into closed pipes, or read the end of its input. So
+// the unit is stopped (SIGKILL, or what its KillSignal says) while
+// systemd-run is still up, and systemd-run returns on its own once the unit
+// has gone; only past wait is it killed.
+func runUnit(ctx context.Context, ex Exec, tool, unit string, wait time.Duration, c Cmd) (Result, error) {
+	tctx, cancel := context.WithTimeout(ctx, c.Timeout)
+	defer cancel()
+	c.Timeout += wait + time.Minute
+	runCtx, kill := context.WithCancel(context.WithoutCancel(ctx))
+	defer kill()
+	finished := make(chan struct{})
+	stopped := make(chan struct{})
+	go func() {
+		defer close(stopped)
+		select {
+		case <-finished:
+		case <-tctx.Done():
+			stopUnitUntil(tctx, ex, unit, wait, finished, kill)
+		}
+	}()
+	res, err := ex.Run(runCtx, c)
+	close(finished)
+	<-stopped
+	// Whatever systemd-run says: for a unit stopped before its process
+	// started it exits 0, and a dump nobody made would count as one.
+	if ctxErr := tctx.Err(); ctxErr != nil {
+		return res, fmt.Errorf("%s: %w", tool, ctxErr)
 	}
 	return res, err
 }

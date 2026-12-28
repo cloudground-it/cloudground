@@ -128,7 +128,10 @@ Params `{version, channel}`; result `{updated_to, restarted}`.
   transient unit is outside the agent's cgroup, so it outlives the agent's
   restart. It is not under the agent's sandbox either.
 - If the unit cannot be started, the swap is undone and the error returned.
-  Nothing was restarted, so nothing else needs undoing.
+  Nothing was restarted, so nothing else needs undoing. An error with the unit
+  running all the same (systemd's answer was lost) is not one: with the old
+  files back under it the guard would find them healthy, and record the new
+  version as one that ran, which no later update could then install.
 - The RPC then returns `{updated_to, restarted: true}`. The reply cannot be
   lost to the restart. The agent drains on SIGTERM (`agentrpc.Server.
   Shutdown`, 5 s ceiling), and the API drains its own requests, so a restart

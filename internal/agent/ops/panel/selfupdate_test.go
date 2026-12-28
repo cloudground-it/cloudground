@@ -310,3 +310,21 @@ func TestSelfUpdateUndoesTheSwapWhenTheGuardCannotStart(t *testing.T) {
 		}
 	}
 }
+
+// If only systemd's answer is lost, the guard is at work on the new files:
+// they stay, or it would record a version that never ran.
+func TestSelfUpdateKeepsTheSwapWhenTheGuardRuns(t *testing.T) {
+	r := newRelease(t)
+	r.publish("v0.4.0", r.binaries(), nil, nil)
+	f := newUpdFixture(t, r)
+	f.sd.LostAnswer = errors.New("connection lost")
+	res, err := f.SelfUpdate(context.Background(), rpc.SelfUpdateParams{})
+	if err != nil || res.UpdatedTo != "v0.4.0" || !res.Restarted {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	for _, b := range Binaries {
+		if got, _ := os.ReadFile(filepath.Join(f.Paths.BinDir, b)); string(got) == "old "+b {
+			t.Fatalf("%s was put back under the guard", b)
+		}
+	}
+}

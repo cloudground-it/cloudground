@@ -261,7 +261,10 @@ http-level is rendered by the agent into `conf.d` (`internal/engine/nginx`).
 20. **`nginx.vhost`** — `/etc/nginx/sites-enabled/cloudground-panel-bootstrap.conf` (template
     `templates/panel-bootstrap.conf`), `0644`: the default servers on 80 (ACME webroot, else 444)
     and 443 (fallback certificate, 444), and the panel's own port **8443** with the panel-ip
-    certificate, `error_page 497 =301 https://$http_host$request_uri`, `include
+    certificate, HTTP/2 (`http2 on;` from nginx 1.25.1, the `listen` parameter before: the panel
+    loads some 50 small files, over HTTP/1.1 six at a time, and each open tab keeps one connection
+    for its events; the sign-in page is ready in 0.9 s instead of 1.4 at 60 ms from the server,
+    measured), `error_page 497 =301 https://$http_host$request_uri`, `include
     /etc/cloudground/panel-access.conf*`, `client_max_body_size 16m` (the API's per-file limit;
     nginx's 1 MB default refused larger uploads with 413, measured) and the proxy to
     `unix:/run/cloudground/api.sock` (buffering off, 1 h read timeout, `Host $http_host`,

@@ -258,12 +258,16 @@ func clearTemps(r *sitefs.Root, ops []mergeOp) error {
 }
 
 // put makes toRel in to a copy of the regular file fromRel, with its time,
-// in one rename. Its old .gz goes: it would be served instead.
+// in one rename. Its old .gz goes: it would be served instead. No folder on
+// the way may be a link: the site's own could lead into its .ssh, whose keys
+// only an administrator gives.
 func put(from *sitefs.Root, fromRel string, to *sitefs.Root, toRel string) error {
-	dir := path.Dir(toRel)
-	if err := to.MkdirAll(dir, 0o755); err != nil {
+	dir, err := to.MkdirStrict(path.Dir(toRel), 0o755)
+	if err != nil {
 		return confined(err)
 	}
+	defer dir.Close()
+	name := path.Base(toRel)
 	fi, err := from.Lstat(fromRel)
 	if err != nil {
 		return err
@@ -271,31 +275,38 @@ func put(from *sitefs.Root, fromRel string, to *sitefs.Root, toRel string) error
 	if !fi.Mode().IsRegular() {
 		return errors.New(fromRel + " is not a regular file any more")
 	}
-	tmp := path.Join(dir, mergeTemp)
-	if err := to.RemoveAll(tmp); err != nil {
+	if err := dir.RemoveAll(mergeTemp); err != nil {
 		return confined(err)
 	}
-	if err := sitefs.CopyTree(from, fromRel, to, tmp); err != nil {
+	if err := sitefs.CopyTree(from, fromRel, dir, mergeTemp); err != nil {
 		return confined(err)
 	}
-	if fi, err := to.Lstat(toRel); err == nil && fi.IsDir() {
-		if err := to.RemoveAll(toRel); err != nil {
+	if fi, err := dir.Lstat(name); err == nil && fi.IsDir() {
+		if err := dir.RemoveAll(name); err != nil {
 			return confined(err)
 		}
 	}
-	if err := to.Rename(tmp, toRel, 0); err != nil {
+	if err := dir.Rename(mergeTemp, name, 0); err != nil {
 		return confined(err)
 	}
-	return dropGzip(to, toRel)
+	return dropGzip(dir, name)
 }
 
 // drop removes the file rel and the folders it leaves empty, up to top
-// ("" for r itself).
+// ("" for r itself). As in put, no folder on the way may be a link.
 func drop(r *sitefs.Root, rel, top string) error {
-	if err := r.RemoveAll(rel); err != nil {
+	dir, err := r.SubStrict(path.Dir(rel))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
 		return confined(err)
 	}
-	if err := dropGzip(r, rel); err != nil {
+	defer dir.Close()
+	if err := dir.RemoveAll(path.Base(rel)); err != nil {
+		return confined(err)
+	}
+	if err := dropGzip(dir, path.Base(rel)); err != nil {
 		return err
 	}
 	for d := path.Dir(rel); d != "." && d != top && (top == "" || strings.HasPrefix(d, top+"/")); d = path.Dir(d) {
