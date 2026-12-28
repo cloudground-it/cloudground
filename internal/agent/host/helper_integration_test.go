@@ -70,6 +70,22 @@ func TestIntegrationHelperCancelInterrupts(t *testing.T) {
 	}
 }
 
+// Cancelled as it starts, before systemd has run the tool, a helper fails.
+// systemd-run exits 0 then.
+func TestIntegrationHelperCancelledEarlyFails(t *testing.T) {
+	h := helperForTest(t)
+	for _, after := range []time.Duration{0, time.Millisecond, 10 * time.Millisecond, 50 * time.Millisecond} {
+		ctx, cancel := context.WithCancel(context.Background())
+		time.AfterFunc(after, cancel)
+		var out strings.Builder
+		_, err := h.Run(ctx, Cmd{Name: "sh", Args: []string{"-c", "sleep 1; echo whole"}, Stdout: &out})
+		cancel()
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("cancelled after %s: err = %v, output %q", after, err, out.String())
+		}
+	}
+}
+
 // A helper that passes its memory limit is killed in its own unit; the
 // caller gets a failure, not a hang, and lives on.
 func TestIntegrationHelperOOMStaysInItsUnit(t *testing.T) {

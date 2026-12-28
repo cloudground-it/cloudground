@@ -250,6 +250,9 @@ Helpers (exported for backup, restore, staging and migration):
   SQL, a staging push of some tables). `Fresh` empties the database first
   (§6) — a restore: the database must be the snapshot, not the snapshot
   plus every table created since.
+  - An empty rollback point (even a database without tables has a header in
+    its dump) is an error, before anything is changed: rolling back to it
+    would leave nothing.
   - On a failed import, it rolls back and returns the import's error.
   - `Rollback(cause)` empties the database and imports the rollback point.
     Importing it on top, as before, left every table the failed import had

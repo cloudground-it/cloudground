@@ -146,6 +146,23 @@ func TestHelperExecCancelStopsTheUnit(t *testing.T) {
 	}
 }
 
+// Stopped before its process started, a unit makes systemd-run exit 0. The
+// tool did nothing: a mariadb-dump's empty output passed for a database's
+// rollback point, and rolling back to it emptied a live site.
+func TestHelperExecCancelledBeforeTheStartIsNoSuccess(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	fx := &FakeExec{Respond: func(c FakeCall) FakeReply {
+		if c.Name == "systemd-run" {
+			cancel()
+		}
+		return FakeReply{}
+	}}
+	h := HelperExec{Exec: fx, LookPath: helperLook}
+	if _, err := h.Run(ctx, Cmd{Name: "mariadb-dump", Stdout: io.Discard}); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context canceled", err)
+	}
+}
+
 // A helper past its timeout is stopped the same way, with
 // DeadlineExceeded; one that outlives its stop has systemd-run killed.
 func TestHelperExecTimeoutStopsTheUnit(t *testing.T) {
