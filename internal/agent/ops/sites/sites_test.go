@@ -690,3 +690,21 @@ func TestCreateWordPressMakesTheLogDirBeforeWPCLI(t *testing.T) {
 		t.Fatalf("the log directory existed at the wp-cli calls: %v", seen)
 	}
 }
+
+// What an upgrade applies again to every site closes a login that is off on
+// record and open on the server.
+func TestApplyClosesALoginThatIsOff(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	s := e.site(1, "static.example.com", state.SiteStatic)
+	e.create(t, s)
+	if err := e.accounts.RemoveFromGroup(ctx, s.SystemUser, sftp.DenyGroup); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Apply(ctx, rpc.SiteRef{Site: s}); err != nil {
+		t.Fatal(err)
+	}
+	if in, err := e.accounts.IsMember(ctx, s.SystemUser, sftp.DenyGroup); err != nil || !in {
+		t.Fatalf("in the deny group: %v, %v", in, err)
+	}
+}

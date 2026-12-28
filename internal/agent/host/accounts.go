@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Typed account errors. Every one is decided by an exit code or by the
@@ -87,7 +88,19 @@ func NewAccounts(e Exec) *ShadowAccounts { return &ShadowAccounts{Exec: e} }
 // codeMap turns a tool's exit code into a typed error.
 type codeMap map[int]error
 
+// shadowMu runs the shadow tools one at a time. gpasswd reads the group
+// before it takes the lock of /etc/group, then writes back what it read:
+// of 24 members added at the same moment one was left (Ubuntu 24.04). Two
+// sites made together could leave one of them out of the group that keeps
+// its SFTP login closed.
+var shadowMu sync.Mutex
+
 func (s *ShadowAccounts) run(ctx context.Context, codes codeMap, stdin, name string, args ...string) error {
+	shadowMu.Lock()
+	defer shadowMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c := Cmd{Name: name, Args: args}
 	if stdin != "" {
 		c.Stdin = strings.NewReader(stdin)

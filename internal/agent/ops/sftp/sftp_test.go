@@ -21,6 +21,7 @@ import (
 	"github.com/cloudground-it/cloudground/internal/agent/sitefs"
 	"github.com/cloudground-it/cloudground/internal/agentrpc"
 	"github.com/cloudground-it/cloudground/internal/rpc"
+	"github.com/cloudground-it/cloudground/internal/site"
 	"github.com/cloudground-it/cloudground/internal/state"
 )
 
@@ -433,5 +434,36 @@ func TestKeysOnlyDropIn(t *testing.T) {
 	}
 	if filepath.Base(e.paths.KeysDropIn) >= "10-cloudground-sftp.conf" || filepath.Base(DefaultShellPaths().KeysDropIn) >= "10-cloudground-sftp.conf" {
 		t.Error("the keys-only drop-in must sort before 10-cloudground-sftp.conf")
+	}
+}
+
+// A site whose SFTP is off and whose login fell out of the deny group (two
+// sites made at once, before v1.2.0) is closed again, its shell login too; a
+// site whose SFTP is on is left as it is.
+func TestKeepClosed(t *testing.T) {
+	o, acc, s := newOps(t)
+	alias := site.ShellUser(user)
+	denied := func(u string) bool {
+		in, err := acc.IsMember(ctx, u, DenyGroup)
+		return err == nil && in
+	}
+	if err := o.KeepClosed(ctx, s); err != nil || !denied(user) {
+		t.Fatalf("no deny group yet: %v, denied %v", err, denied(user))
+	}
+	if err := acc.CreateUser(ctx, host.UserSpec{Name: alias, System: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := acc.RemoveFromGroup(ctx, user, DenyGroup); err != nil {
+		t.Fatal(err)
+	}
+	if err := o.KeepClosed(ctx, s); err != nil || !denied(user) || !denied(alias) {
+		t.Fatalf("%v, denied %v, shell login denied %v", err, denied(user), denied(alias))
+	}
+	if err := o.SetAccess(ctx, user, true); err != nil {
+		t.Fatal(err)
+	}
+	s.Config.SFTPEnabled = true
+	if err := o.KeepClosed(ctx, s); err != nil || denied(user) {
+		t.Fatalf("SFTP on: %v, denied %v", err, denied(user))
 	}
 }

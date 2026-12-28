@@ -41,6 +41,8 @@ fixes come from there, and most of them concern every version up to v1.1.3:
   one stays. A key that was too short passed the panel's check and then stopped every change to
   every site.
 - **a site's own code can no longer read its git deploy key**, or run anything during a deploy.
+- **SFTP that is off stays off**: of two sites created at the same moment, one could accept its SFTP
+  keys although the panel said SFTP was off. The update closes it again on the sites you have.
 - **a PostgreSQL restore that is cut short changes nothing**: it could keep half of the data and say
   it went well.
 - **a backup repository's password stays hidden when it has an @ in it**: accounts that can only

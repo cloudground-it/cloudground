@@ -189,6 +189,9 @@ Interface `Accounts`: `CreateUser`, `DeleteUser`, `LockUser`, `UnlockUser`,
 
 Tools: `useradd`, `userdel`, `usermod` (`-L`, `-U`, `-e`), `groupadd`,
 `groupdel`, `gpasswd` (`-a`, `-d`), `chpasswd` (password on stdin).
+One at a time in the process: `gpasswd` reads the group before it locks
+`/etc/group` and writes back what it read, so of 24 members added at the same
+moment 1 was left (measured, shadow 4.13; `usermod -aG` kept 24).
 
 Exit codes, from the man pages and **measured** on Ubuntu 24.04 (shadow
 4.13), Ubuntu 26.04 (shadow 4.17.4) and Debian 13:

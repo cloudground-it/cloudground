@@ -22,6 +22,9 @@ func (o *Ops) Apply(ctx context.Context, p rpc.SiteRef) (rpc.ApplyResult, error)
 	if err := o.prepareTree(p.Site); err != nil {
 		return rpc.ApplyResult{}, err
 	}
+	if err := o.SFTP.KeepClosed(ctx, p.Site); err != nil {
+		return rpc.ApplyResult{}, err
+	}
 	// Before the render, whose nginx reload drops the descriptors
 	// open_file_cache keeps of the old ones.
 	if !p.ReloadOnlyIfChanged {

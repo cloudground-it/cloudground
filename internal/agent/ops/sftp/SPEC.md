@@ -39,6 +39,12 @@ wording); no `passwd` is run.
   ensures it again and retries once.
 - Site creation calls `SetAccess(user, false)`: a new site starts with SFTP
   off, keys included.
+- `KeepClosed(site)`, called by every `ApplySiteConfig` and so once per site
+  after an upgrade: the site user, and its shell login, go back in the group
+  when the record says SFTP is off and they are not in it. Until v1.2.0 two
+  sites made at the same moment could leave one of them out (host SPEC,
+  accounts: `gpasswd` loses members), and its keys signed in. It never opens
+  a login.
 
 ## 3. SetSFTP
 
