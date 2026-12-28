@@ -207,7 +207,9 @@ func (h HelperExec) Run(ctx context.Context, c Cmd) (Result, error) {
 		Stdin: stdin, Stdout: c.Stdout, Timeout: timeout + wait + time.Minute})
 	close(finished)
 	<-stopped
-	if ctxErr := tctx.Err(); err != nil && ctxErr != nil {
+	// Whatever systemd-run says: for a unit stopped before its process
+	// started it exits 0, and a dump nobody made would count as one.
+	if ctxErr := tctx.Err(); ctxErr != nil {
 		return res, fmt.Errorf("%s: %w", c.Name, ctxErr)
 	}
 	if errors.Is(err, ErrStdoutTooLarge) {

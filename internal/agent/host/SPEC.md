@@ -595,7 +595,10 @@ every other command to the `Exec` it wraps (OSExec) unchanged:
   systemd-run's 1 or 255, not -1. helper-exec's own failures exit 126.
 - **Deadline and cancellation** are the caller's context and `Cmd.Timeout`
   (the runner's default when unset), and fail the call with the context's
-  error under the tool's name. systemd-run runs on a context they do not
+  error under the tool's name, whatever systemd-run exits with: for a unit
+  stopped before its process started that is 0 (measured on systemd 255), and
+  the empty output of a `mariadb-dump` that never ran would pass for a dump.
+  systemd-run runs on a context they do not
   end: the tool is not its child, and killed first it would leave the tool
   writing into closed pipes. The unit is stopped instead (`systemctl stop`,
   retried while systemd has not loaded it yet) while systemd-run is up:

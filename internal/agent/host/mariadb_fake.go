@@ -137,6 +137,9 @@ func (f *FakeMariaDB) Dump(ctx context.Context, database string, w io.Writer, ta
 	if hook != nil {
 		return hook(database, tables, w)
 	}
+	if dump == "" {
+		dump = "-- MariaDB dump\n" // the header a database without tables has
+	}
 	_, err = io.WriteString(w, dump)
 	return err
 }
