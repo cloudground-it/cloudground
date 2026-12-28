@@ -357,7 +357,9 @@ events go with it, which dropping tables one by one would leave behind.
   granted `all` on it. `DropSite` (sites.Delete and the undo of a creation):
   every account, then every database the record gives the site, each
   attempted, errors joined, each forgotten once dropped.
-- `Exists(ctx, name)`: one bound query on `information_schema.SCHEMATA`.
+- `Exists(ctx, name)`: one bound query on `information_schema.SCHEMATA`, under
+  `Tune`'s mutex: provisioning asks before it makes the database, and on a new
+  server another site's first tuning may be restarting MariaDB.
 - `Tune(ctx, commerce)`, under one mutex (concurrent provisioning waits for
   the restart instead of sending SQL to a server that is starting):
   - no tuning file yet: render `tune.CalculateMariaDB` from the probed RAM

@@ -358,8 +358,9 @@ http-level is rendered by the agent into `conf.d` (`internal/engine/nginx`).
 27a. **`needrestart`** — `/etc/needrestart/conf.d/cloudground.conf` (template
     `templates/needrestart.conf`), `0644`: `$nrconf{override_rc}` entries (value 0) for the agent's
     transient units `cg-helper-*`, `cg-restic-*`, `cg-scan-*`, `cg-wp-*`, `cg-malware-signatures-*`,
-    `cg-clamav-install-*`, `cg-apparmor-freshclam-*`, `cg-cron-*` and `cg-apt-*` (the PHP extension
-    and panel package installs), so that needrestart, after a library upgrade, does not restart a
+    `cg-clamav-install-*`, `cg-apparmor-freshclam-*`, `cg-cron-*`, `cg-git-*` (a deploy's fetch and
+    build), `cg-shell-*` (a shell session), `cg-runtime-*`, `cg-app-prep-*`, `cg-fn-prep-*` and
+    `cg-apt-*` (the PHP extension and panel package installs), so that needrestart, after a library upgrade, does not restart a
     command the agent waits for (systemd would run it again from the start). The panel's services
     and the sites' PHP masters keep its normal handling. Check: content (`cgctl doctor` reports
     drift). Apply: write. Written also without needrestart installed (nothing reads it).

@@ -616,8 +616,29 @@ func TestTuneOnceAndWaitForTheServer(t *testing.T) {
 		return nil
 	}
 	sd := f.o.Systemd.(*host.FakeSystemd)
-	f.o.Systemd = restartHook{sd, func() { mu.Lock(); down = 3; mu.Unlock() }}
+	f.m.OnQuery = func(string, []any) ([]string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if down > 0 {
+			sqlWhileDown++
+		}
+		return nil, nil
+	}
 	var wg sync.WaitGroup
+	// Another site's provisioning looks for its database just as the
+	// server restarts.
+	f.o.Systemd = restartHook{sd, func() {
+		mu.Lock()
+		down = 3
+		mu.Unlock()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := f.o.Exists(context.Background(), "site_20"); err != nil {
+				t.Error(err)
+			}
+		}()
+	}}
 	for i := 0; i < 4; i++ {
 		wg.Add(1)
 		go func(i int) {

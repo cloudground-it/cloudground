@@ -49,9 +49,13 @@ fixes come from there, and most of them concern every version up to v1.1.3:
   holding the site until a restart.
 - **codes of the WordPress two-factor sign-in are counted one by one**, also when many arrive
   together.
+- **an update of Ubuntu's packages no longer interrupts a git deploy or a shell session**: the system
+  could restart them halfway.
+- **the first sites of a new server can be created at the same time**: MariaDB restarts once with the
+  first database, and a site created just then failed.
 - **the panel opens faster from far away**: its own port, 8443, now speaks HTTP/2.
 
-The whole list is in `docs/security-model.md`, under "Findings of the third review".
+The security findings are listed in `docs/security-model.md`, under "Findings of the third review".
 
 **After updating, take a new backup** of the sites whose database has procedures, functions or
 events: the backups you already have lack them. If you don't know, run "Back up now" on each site.
@@ -62,7 +66,8 @@ choose Update copy and start over from the live site. `cgctl safe-push` and the 
 staging work as before, on the copy at `staging.<domain>`.
 
 **Upgrading from v1.1.3** is one update, from the panel or with `cgctl update`. HTTP/2 on port 8443
-comes with the installer: on a server you already have, run `cgctl install` as root to get it.
+and the protection of deploys from Ubuntu's updates come with the installer: on a server you already
+have, run `cgctl install` as root to get them.
 
 ## v1.1.3
 

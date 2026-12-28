@@ -25,11 +25,14 @@ import (
 const mariadbRestartTimeout = 5 * time.Minute
 
 // Exists reports whether the server has a database called name, whoever's
-// it is.
+// it is. It waits for a first tuning (Tune), which restarts the server:
+// sites made at the same moment on a new machine failed on its socket.
 func (o *Ops) Exists(ctx context.Context, name string) (bool, error) {
 	if !site.ValidDBName(name) {
 		return false, agentrpc.Invalid("invalid database name")
 	}
+	o.tuneMu.Lock()
+	defer o.tuneMu.Unlock()
 	return o.exists(ctx, 0, name)
 }
 
