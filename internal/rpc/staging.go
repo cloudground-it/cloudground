@@ -130,11 +130,13 @@ type StagingPick struct {
 	Leave  []string `json:"leave,omitempty"`
 }
 
-// The bounds of one merge.
+// The bounds of one merge. They stop a malformed request, not a big site: a
+// WordPress with a few plugins has over 60 tables. MaxStagingTables bounds a
+// database push too.
 const (
 	MaxStagingPicks  = 500
 	MaxStagingLeaves = 5000
-	MaxStagingTables = 50
+	MaxStagingTables = 1000
 )
 
 var stagingTableRe = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)

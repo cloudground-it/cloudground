@@ -50,6 +50,13 @@ func relayPort(r state.MailRelay) int {
 	return 587
 }
 
+// tlsFromStart reports whether the connection to r is TLS from its first
+// byte: what tls asks for, and what port 465 always is (RFC 8314). A relay
+// saved as starttls on 465 waited there for a greeting that never comes.
+func tlsFromStart(r state.MailRelay) bool {
+	return r.Security == mailTLS || (r.Security != mailNone && relayPort(r) == 465)
+}
+
 // outgoing is one message to hand to a relay.
 type outgoing struct {
 	relay    state.MailRelay
@@ -71,7 +78,7 @@ func (s *Server) sendMail(ctx context.Context, m outgoing) error {
 	return smtpSend(ctx, m)
 }
 
-// smtpSend hands m to its relay over SMTP: TLS from the start, or STARTTLS
+// smtpSend hands m to its relay over SMTP: TLS from the start (tlsFromStart), or STARTTLS
 // required (never a fallback to plain text), or none; AUTH PLAIN when the
 // relay has a username.
 func smtpSend(ctx context.Context, m outgoing) error {
@@ -89,7 +96,8 @@ func smtpSend(ctx context.Context, m outgoing) error {
 		_ = conn.SetDeadline(dl)
 	}
 	tlsConf := &tls.Config{ServerName: r.Host, MinVersion: tls.VersionTLS12}
-	if r.Security == mailTLS {
+	implicit := tlsFromStart(r)
+	if implicit {
 		tc := tls.Client(conn, tlsConf)
 		if err := tc.HandshakeContext(ctx); err != nil {
 			return fmt.Errorf("the mail relay's TLS: %w", err)
@@ -98,13 +106,13 @@ func smtpSend(ctx context.Context, m outgoing) error {
 	}
 	c, err := smtp.NewClient(conn, r.Host)
 	if err != nil {
-		return fmt.Errorf("the mail relay: %w", err)
+		return fmt.Errorf("the mail relay %s did not greet; check that the security is the one its port uses: %w", addr, err)
 	}
 	defer c.Close()
 	if err := c.Hello(heloName()); err != nil {
 		return fmt.Errorf("the mail relay: %w", err)
 	}
-	if r.Security == mailStartTLS || r.Security == "" {
+	if !implicit && r.Security != mailNone {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
 			return errors.New("the mail relay does not offer STARTTLS; choose the security it supports")
 		}

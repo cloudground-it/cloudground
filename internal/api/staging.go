@@ -415,9 +415,6 @@ type stagingPush struct {
 	Confirm string   `json:"confirm"`
 }
 
-// maxPushTables bounds one database push.
-const maxPushTables = 50
-
 // PushDatabase queues the copy of the selected tables of staging's
 // database over production's, behind a verified safety snapshot. What the
 // agent's policy refuses is refused here first, before any snapshot.
@@ -430,8 +427,8 @@ func (st stagingService) PushDatabase(ctx context.Context, actor string, prod st
 	if req.Confirm != prod.Domain {
 		return jobs.Task{}, refuse(probInvalid, "type the production domain to confirm database promotion")
 	}
-	if n := len(req.Tables); n == 0 || n > maxPushTables {
-		return jobs.Task{}, refuse(probInvalid, "select between 1 and 50 tables")
+	if n := len(req.Tables); n == 0 || n > rpc.MaxStagingTables {
+		return jobs.Task{}, refuse(probInvalid, fmt.Sprintf("select between 1 and %d tables", rpc.MaxStagingTables))
 	}
 	if err := st.checkPushable(ctx, prod, req.Tables); err != nil {
 		return jobs.Task{}, err

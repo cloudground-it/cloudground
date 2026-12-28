@@ -220,6 +220,26 @@ func (b *stagingBench) pieces(t *testing.T) {
 	term := h.wp(b.cu, b.cp, "term", "create", "category", "Merge Category", "--porcelain").Trim()
 	home := h.wp(f.fsu, f.fp, "option", "get", "home").Trim()
 
+	// #263: a plugin's many tables, new in the copy; one merge took 50 at most.
+	const many = 60
+	pdb, cdb := h.api.site(f.fid).Config.Database.Name, h.api.site(b.id).Config.Database.Name
+	var create, dropMany strings.Builder
+	var extra []string
+	for i := range many {
+		n := fmt.Sprintf("wp_cg_many_%02d", i)
+		extra = append(extra, n)
+		fmt.Fprintf(&create, "CREATE TABLE %s (id INT PRIMARY KEY, v VARCHAR(190)); INSERT INTO %s VALUES (1, 'https://%s/%d');", n, n, b.dom, i)
+		fmt.Fprintf(&dropMany, "DROP TABLE IF EXISTS %s;", n)
+	}
+	if res := h.run("mariadb", cdb, "-e", create.String()); res.Code != 0 {
+		h.fail(t, "#263 control: the copy gets a plugin's tables", "%s", head([]byte(res.Out), 300))
+	}
+	dropExtra := h.undo("drop the merge test's tables from production", func() { h.run("mariadb", pdb, "-e", dropMany.String()) })
+	defer dropExtra()
+	manyIn := func() string {
+		return h.run("mariadb", "-N", "-e", "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='"+pdb+"' AND table_name LIKE 'wp\\_cg\\_many\\_%'").Trim()
+	}
+
 	cmp := b.compare(t)
 	media := "media:wp-content/uploads/" + month
 	want := []string{media + " copy", media + " production", "plugin:cg-e2e-merge copy", "theme:" + b.theme + " copy", "wp_term_taxonomy copy", "wp_terms copy"}
@@ -232,7 +252,7 @@ func (b *stagingBench) pieces(t *testing.T) {
 
 	before := readlink("/srv/sites/" + f.fs + "/current")
 	m := b.merge(t, []copyItem{cmp.on("plugin:cg-e2e-merge", "copy"), cmp.on("theme:"+b.theme, "copy"), cmp.on(media, "copy")},
-		map[string][]string{"theme:" + b.theme: {inTheme + "cg-e2e-stay.txt"}}, "wp_terms", "wp_term_taxonomy")
+		map[string][]string{"theme:" + b.theme: {inTheme + "cg-e2e-stay.txt"}}, append([]string{"wp_terms", "wp_term_taxonomy"}, extra...)...)
 	h.check(t, "#259: the chosen pieces are merged", m.Status+" "+m.Undo, "done yes")
 	h.assert(t, "#259: the code goes live as a new release", readlink("/srv/sites/"+f.fs+"/current") != before, "still %s", before)
 	state := func() string {
@@ -255,6 +275,8 @@ func (b *stagingBench) pieces(t *testing.T) {
 		owner, _ := statOwnerMode(b.pp + "/" + plugin)
 		h.check(t, "#259: what was merged belongs to production's user", owner, f.fsu)
 	}
+	h.check(t, "#263: every one of a merge's many tables goes in", manyIn(), fmt.Sprint(many))
+	h.check(t, "#266: a plugin's table has production's address", h.run("mariadb", "-N", pdb, "-e", "SELECT v FROM "+extra[many-1]).Trim(), fmt.Sprintf("https://%s/%d", f.fs, many-1))
 	h.check(t, "#259: production keeps its own address", h.wp(f.fsu, f.fp, "option", "get", "home").Trim(), home)
 	h.check(t, "#259: production answers after the merge", h.get(f.fs, "/sample-page/").CodeStr(), "200")
 	cmp = b.compare(t)
@@ -269,6 +291,7 @@ func (b *stagingBench) pieces(t *testing.T) {
 	m = b.undo(t, m)
 	h.check(t, "#259: the merge is undone", m.Status, "undone")
 	h.check(t, "#259: production is as it was", state(), "own-code own-upload")
+	h.check(t, "#263: undoing takes the tables production did not have away", manyIn(), "0")
 	h.check(t, "#259: production answers after the undo", h.get(f.fs, "/sample-page/").CodeStr(), "200")
 	cmp = b.compare(t)
 	h.assert(t, "#259: after the undo the copy's changes wait again", cmp.on("plugin:cg-e2e-merge", "copy").ID != "" && cmp.on(media, "copy").ID != "", "it has %s", cmp.sides())

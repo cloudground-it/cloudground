@@ -83,6 +83,7 @@ const status = computed(() => {
           <UFormField :label="t('mail.port')" :help="t('mail.portHelp')">
             <UInput v-model="form.port" inputmode="numeric" class="w-full font-mono" :disabled="!isAdmin" />
           </UFormField>
+          <UAlert v-if="mailSecurityFor(form.port ?? '', form.security)" color="warning" variant="subtle" class="col-span-2" :description="t('mail.portMismatch', { port: form.port, security: t(`mail.security.${mailSecurityFor(form.port ?? '', form.security)}`) })" />
         </div>
         <UFormField :label="t('mail.username')">
           <UInput v-model="form.username" autocomplete="off" class="w-full font-mono" :disabled="!isAdmin" />

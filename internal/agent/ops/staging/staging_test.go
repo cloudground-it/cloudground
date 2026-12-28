@@ -349,8 +349,8 @@ func TestPushRewritesKeepsIndexingAndRefreshes(t *testing.T) {
 	}
 	want := []string{
 		`cg-site-3: option get home --skip-plugins --skip-themes`,
-		`cg-site-3: search-replace //staging.shop.example.com //shop.example.com wp_options wp_terms --precise --skip-columns=guid`,
-		`cg-site-3: search-replace \/\/staging.shop.example.com \/\/shop.example.com wp_options wp_terms --precise --skip-columns=guid`,
+		`cg-site-3: search-replace //staging.shop.example.com //shop.example.com wp_options wp_terms --all-tables --precise --skip-columns=guid`,
+		`cg-site-3: search-replace \/\/staging.shop.example.com \/\/shop.example.com wp_options wp_terms --all-tables --precise --skip-columns=guid`,
 	}
 	if got := f.wp.lines(); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("wp-cli:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -418,8 +418,8 @@ func TestPushRewritesToWordPressHost(t *testing.T) {
 			}
 			got := strings.Join(f.wp.lines(), "\n")
 			for _, w := range []string{
-				"cg-site-3: search-replace //staging.shop.example.com //" + tc.want + " wp_options --precise --skip-columns=guid",
-				`cg-site-3: search-replace \/\/staging.shop.example.com \/\/` + tc.want + " wp_options --precise --skip-columns=guid",
+				"cg-site-3: search-replace //staging.shop.example.com //" + tc.want + " wp_options --all-tables --precise --skip-columns=guid",
+				`cg-site-3: search-replace \/\/staging.shop.example.com \/\/` + tc.want + " wp_options --all-tables --precise --skip-columns=guid",
 			} {
 				if !strings.Contains(got, w) {
 					t.Errorf("missing %q in\n%s", w, got)
