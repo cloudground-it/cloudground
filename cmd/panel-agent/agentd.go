@@ -189,6 +189,7 @@ func serve(cfg *config.Config, log *slog.Logger) error {
 	helpers, cancelHelpers := context.WithTimeout(context.Background(), time.Minute)
 	a.SweepHelpers(helpers)
 	cancelHelpers()
+	a.SweepLeftovers()
 	restic, cancelRestic := context.WithTimeout(context.Background(), 30*time.Second)
 	a.CheckRestic(restic)
 	cancelRestic()

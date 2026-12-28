@@ -97,6 +97,38 @@ func (o *Ops) SetAccess(ctx context.Context, user string, allow bool) error {
 	return nil
 }
 
+// KeepClosed puts back in the deny group the logins of a site whose SFTP is
+// off, when they are not in it: until v1.2.0 two sites made at the same
+// moment could leave one of them out (host.shadowMu), and its keys signed in
+// although the panel said off. A site whose SFTP is on is left as it is.
+func (o *Ops) KeepClosed(ctx context.Context, s state.Site) error {
+	if s.Config.SFTPEnabled {
+		return nil
+	}
+	alias := site.ShellUser(s.SystemUser)
+	hasShell, err := o.Accounts.UserExists(ctx, alias)
+	if err != nil {
+		return err
+	}
+	for _, u := range []string{s.SystemUser, alias} {
+		if u == alias && !hasShell {
+			continue
+		}
+		in, err := o.Accounts.IsMember(ctx, u, DenyGroup)
+		if err != nil && !errors.Is(err, host.ErrNoSuchGroup) {
+			return fmt.Errorf("SFTP access of %s: %w", u, err)
+		}
+		if in {
+			continue
+		}
+		if err := o.SetAccess(ctx, u, false); err != nil {
+			return err
+		}
+		o.log().Warn("sftp: a login that is off was open; closed", "user", u, "site", s.Domain)
+	}
+	return nil
+}
+
 // keysDropIn is the sshd configuration of the keys-only group (SPEC §3.1).
 const keysDropIn = `# Managed by CloudGround: SFTP logins set to keys only. Do not edit.
 # Read before 10-cloudground-sftp.conf, which allows passwords for every

@@ -3,9 +3,12 @@ package host
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestPGNames(t *testing.T) {
@@ -62,8 +65,25 @@ func TestPGDumpIsSandboxedAndHoldsNoSecretInArgv(t *testing.T) {
 	}
 	// The restore's role goes in the options, not in the SQL it reads.
 	c := PGClient{User: "cgq_x", Password: "pw", Role: "cgo_shop_data"}
-	args := strings.Join(p.sandboxArgs(c, "shop_data", "/pw", "/ca", []string{"psql"}), " ")
-	if !strings.Contains(args, "--setenv=PGOPTIONS=-c role=cgo_shop_data") {
+	args := strings.Join(p.sandboxArgs("cg-helper-psql-1.service", c, "shop_data", "/pw", "/ca", []string{"psql"}), " ")
+	if !strings.Contains(args, "--setenv=PGOPTIONS=-c role=cgo_shop_data") || !strings.Contains(args, "--unit=cg-helper-psql-1.service") {
 		t.Fatalf("restore args:\n%s", args)
+	}
+}
+
+// A cancelled dump has its unit stopped: systemd-run's end alone would leave
+// it running.
+func TestPostgresToolStopsWithTheRequest(t *testing.T) {
+	e := newStopOrderExec(false)
+	p := NewPostgres(RemoteServer{ID: 2, Host: "pg.example.com", Port: 5432, TLS: true, CACert: "CA-PEM", AdminUser: "cgadmin", AdminPassword: "pw", Kind: "postgres"}, t.TempDir(), e)
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(50*time.Millisecond, cancel)
+	if err := p.Dump(ctx, "shop_data", io.Discard); !errors.Is(err, context.Canceled) || !strings.HasPrefix(err.Error(), "pg_dump: ") {
+		t.Errorf("err = %v", err)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.stops == 0 || !e.runningAtStop || e.killed {
+		t.Errorf("stops %d, systemd-run running at the stop %v, killed %v", e.stops, e.runningAtStop, e.killed)
 	}
 }

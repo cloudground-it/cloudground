@@ -58,7 +58,7 @@ func TestSyncFetchesAsTheSiteUser(t *testing.T) {
 	}
 	line := calls[0].Line()
 	for _, want := range []string{"--uid=cg-site-12", "--gid=cg-site-12", "--slice=cg-site-12.slice", "--working-directory=" + work,
-		"ProtectSystem=strict", "PrivateTmp=yes", "NoNewPrivileges=yes", "RuntimeMaxSec=1200", "--pipe",
+		"ProtectSystem=strict", "PrivateTmp=yes", "PrivateUsers=yes", "NoNewPrivileges=yes", "RuntimeMaxSec=1200", "--pipe",
 		" cg-git " + work + " git@example.com:acme/shop.git main " + release + " key"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("argv lacks %q:\n%s", want, line)
@@ -168,7 +168,8 @@ func TestSyncBuildFailure(t *testing.T) {
 
 // What the script does, run for real against a local bare repository: the
 // branch's tree is exported without .git at the commit the last line names,
-// the work survives a second run, another branch and a missing one.
+// the work survives a second run, another branch and a missing one, and what
+// the site's own code planted in the work directory is not run.
 func TestScriptFetchesAndExports(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
@@ -216,7 +217,19 @@ func TestScriptFetchesAndExports(t *testing.T) {
 		t.Fatal("the export has a .git")
 	}
 
-	// A second commit is fetched into the same clone; the old export goes.
+	// A second commit is fetched; the old export goes. So does a clone a
+	// deploy before v1.2.0 left, with what was planted in it.
+	hooks := filepath.Join(work, "repo", ".git", "hooks")
+	if err := os.MkdirAll(hooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run(filepath.Join(work, "repo"), "init", "-q")
+	ran := filepath.Join(dir, "ran")
+	for _, h := range []string{"reference-transaction", "post-checkout"} {
+		if err := os.WriteFile(filepath.Join(hooks, h), []byte("#!/bin/sh\ntouch "+ran+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(src, "index.html"), []byte("v2"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -233,6 +246,12 @@ func TestScriptFetchesAndExports(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(work, "export", "stale")); err == nil {
 		t.Fatal("an old export stays")
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Fatal("a hook planted in the site's tree ran")
+	}
+	if left, _ := filepath.Glob(filepath.Join(work, "*")); len(left) != 1 {
+		t.Fatalf("the work directory holds %v, want the export alone", left)
 	}
 	if out, err := sync("nope"); err == nil || strings.Contains(out, commitMark) {
 		t.Fatalf("a missing branch succeeded:\n%s", out)

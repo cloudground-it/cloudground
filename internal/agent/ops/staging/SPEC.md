@@ -314,7 +314,8 @@ parts can be repeated: the dump has its name only once whole, so a repeat never
 keeps the copy's rows as production's. A file takes its place in one rename from
 `.cg-merge-tmp` beside it; one an agent that died left there is removed by the
 next call on that folder (apply, undo, a copy's update), and is never part of a
-comparison.
+comparison. No folder on a file's way may be a link (`SubStrict`): a site's own
+could lead into its `.ssh`.
 
 ### 9.3 Undo
 

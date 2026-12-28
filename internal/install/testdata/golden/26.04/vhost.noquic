@@ -19,6 +19,7 @@ server {
 server {
     listen 8443 ssl default_server;
     listen [::]:8443 ssl default_server;
+    http2 on;
     server_name _;
     server_tokens off;
     ssl_certificate /etc/cloudground/certs/panel-ip.pem;

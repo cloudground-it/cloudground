@@ -2,6 +2,8 @@ package sitefs
 
 import (
 	"errors"
+	"io/fs"
+	"os"
 	"path"
 
 	"golang.org/x/sys/unix"
@@ -30,4 +32,16 @@ func (r *Root) SubStrict(rel string) (*Root, error) {
 	}
 	return &Root{h: &handle{fd: fd, path: path.Join(r.h.path, c)}, owner: r.owner, prot: r.prot,
 		prefix: path.Join(r.prefix, c)}, nil
+}
+
+// MkdirStrict is SubStrict, making the directories of rel that are missing.
+func (r *Root) MkdirStrict(rel string, perm os.FileMode) (*Root, error) {
+	d, err := r.SubStrict(rel)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return d, err
+	}
+	if err := r.MkdirAll(rel, perm); err != nil {
+		return nil, err
+	}
+	return r.SubStrict(rel)
 }

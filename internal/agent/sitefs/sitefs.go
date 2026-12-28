@@ -39,6 +39,8 @@ var (
 	ErrTooLarge = errors.New("file too large")
 	// ErrNotRegular: the entry is not a regular file.
 	ErrNotRegular = errors.New("not a regular file")
+	// ErrTooMany: a directory has more entries than are read at once.
+	ErrTooMany = errors.New("the folder has too many entries")
 	// ErrForeignLink: a hard link to someone else's file (SPEC.md).
 	ErrForeignLink = errors.New("a hard link to a file the site does not own")
 )
@@ -350,6 +352,15 @@ func (r *Root) Stat(rel string) (fs.FileInfo, error) {
 	return newInfo(path.Base(c), &st), nil
 }
 
+// How many entries of one directory are read: to describe each (ReadDir),
+// and by name alone (a walk). A site can make millions of empty files, and
+// the agent, killed for memory, takes every operation at work with it.
+// Variables for the tests.
+var (
+	maxListed = 50_000
+	maxNames  = 1_000_000
+)
+
 // ReadDir lists the directory rel (following an in-tree link at rel), each
 // entry described without following it, sorted by name.
 func (r *Root) ReadDir(rel string) ([]fs.FileInfo, error) {
@@ -363,7 +374,7 @@ func (r *Root) ReadDir(rel string) ([]fs.FileInfo, error) {
 	}
 	d := os.NewFile(uintptr(fd), c)
 	defer d.Close()
-	names, err := readNames(d)
+	names, err := readNames(d, maxListed)
 	if err != nil {
 		return nil, pathErr("readdir", c, err)
 	}
@@ -382,11 +393,14 @@ func (r *Root) ReadDir(rel string) ([]fs.FileInfo, error) {
 }
 
 // readNames lists a directory through its own descriptor, sorted.
-func readNames(d *os.File) ([]string, error) {
+func readNames(d *os.File, most int) ([]string, error) {
 	var names []string
 	for {
 		batch, err := d.Readdirnames(1024)
 		names = append(names, batch...)
+		if len(names) > most {
+			return nil, ErrTooMany
+		}
 		if errors.Is(err, io.EOF) {
 			break
 		}

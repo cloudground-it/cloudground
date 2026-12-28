@@ -4,7 +4,10 @@
 package certs
 
 import (
+	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/pem"
@@ -228,27 +231,84 @@ func readCertInfo(path string) (rpc.CertInfo, bool) {
 // for a site, then re-renders the site. The RPC server holds the site's lock
 // and has checked the site still exists. certbot is not involved, so the
 // certbot lock is not taken.
+//
+// nginx reads every site's certificate at once: one it refuses fails every
+// site's apply, and the server's next start. So the pair changes in one
+// rename, and the previous one comes back when the site cannot be applied.
 func (o *Ops) CustomCertificate(ctx context.Context, p rpc.CustomCertParams) (rpc.ApplyResult, error) {
 	s := p.Site
-	if p.Remove {
-		if err := o.removeCustom(s.Domain); err != nil {
-			return rpc.ApplyResult{}, err
-		}
-	} else {
+	if err := site.ValidateDomain(s.Domain); err != nil {
+		return rpc.ApplyResult{}, agentrpc.Invalid("%s", err.Error())
+	}
+	if !p.Remove {
 		if err := o.checkCustom(s.Domain, p.Fullchain, p.Key); err != nil {
 			return rpc.ApplyResult{}, err
 		}
-		dir := filepath.Join(o.Paths.CustomCertDir, s.Domain)
-		if err := rootfile.MkdirMode(dir, 0o700); err != nil {
-			return rpc.ApplyResult{}, err
-		}
-		if err := rootfile.Replace(filepath.Join(dir, "privkey.pem"), []byte(p.Key), 0o600); err != nil {
-			return rpc.ApplyResult{}, err
-		}
-		if err := rootfile.Replace(filepath.Join(dir, "fullchain.pem"), []byte(p.Fullchain), 0o644); err != nil {
+		if err := rootfile.MkdirMode(filepath.Join(o.Paths.CustomCertDir, s.Domain), 0o700); err != nil {
 			return rpc.ApplyResult{}, err
 		}
 	}
+	d, err := sitefs.Open(o.Paths.CustomCertDir, sitefs.Owner{UID: os.Getuid(), GID: os.Getgid()})
+	if p.Remove && errors.Is(err, fs.ErrNotExist) {
+		return o.applied(ctx, s)
+	}
+	if err != nil {
+		return rpc.ApplyResult{}, err
+	}
+	defer d.Close()
+	aside := asideName(s.Domain)
+	if err := d.RemoveAll(aside); err != nil {
+		return rpc.ApplyResult{}, err
+	}
+	var back func() error
+	if p.Remove {
+		if err := d.Rename(s.Domain, aside, 0); errors.Is(err, fs.ErrNotExist) {
+			return o.applied(ctx, s)
+		} else if err != nil {
+			return rpc.ApplyResult{}, err
+		}
+		back = func() error { return d.Rename(aside, s.Domain, 0) }
+	} else {
+		dir := filepath.Join(o.Paths.CustomCertDir, aside)
+		if err := rootfile.MkdirMode(dir, 0o700); err != nil {
+			return rpc.ApplyResult{}, err
+		}
+		if err := errors.Join(
+			rootfile.Replace(filepath.Join(dir, "privkey.pem"), []byte(p.Key), 0o600),
+			rootfile.Replace(filepath.Join(dir, "fullchain.pem"), []byte(p.Fullchain), 0o644),
+		); err != nil {
+			return rpc.ApplyResult{}, errors.Join(err, d.RemoveAll(aside))
+		}
+		if err := d.Rename(aside, s.Domain, sitefs.Exchange); err != nil {
+			return rpc.ApplyResult{}, errors.Join(err, d.RemoveAll(aside))
+		}
+		back = func() error {
+			err := d.Rename(aside, s.Domain, sitefs.Exchange)
+			_ = d.Remove(s.Domain) // when it is empty: the site had none
+			return err
+		}
+	}
+	res, err := o.applied(ctx, s)
+	if err != nil {
+		if berr := back(); berr != nil {
+			return res, errors.Join(err, fmt.Errorf("put the previous certificate of %s back: %w", s.Domain, berr))
+		}
+		// nginx may have loaded the new pair before the site failed.
+		if _, rerr := o.Render(context.WithoutCancel(ctx), s); rerr != nil {
+			o.log().Warn("applying the site with its previous certificate failed too", "site", s.Domain, "err", rerr)
+		}
+	}
+	if rerr := d.RemoveAll(aside); rerr != nil {
+		o.log().Warn("removing a replaced certificate failed", "site", s.Domain, "err", rerr)
+	}
+	return res, err
+}
+
+// asideName is where a site's certificate is while another takes its place:
+// no domain starts with a dot.
+func asideName(domain string) string { return "." + domain + ".aside" }
+
+func (o *Ops) applied(ctx context.Context, s state.Site) (rpc.ApplyResult, error) {
 	files, err := o.Render(ctx, s)
 	if err != nil {
 		return rpc.ApplyResult{}, err
@@ -273,7 +333,40 @@ func (o *Ops) checkCustom(domain, fullchain, key string) error {
 	if o.now().After(leaf.NotAfter) {
 		return agentrpc.Invalid("the certificate expired on %s", leaf.NotAfter.Format("2006-01-02"))
 	}
+	for _, der := range pair.Certificate {
+		c, err := x509.ParseCertificate(der)
+		if err != nil {
+			return agentrpc.Wrap(agentrpc.CodeInvalid, "a certificate of the chain cannot be read", err)
+		}
+		if why := tooWeak(c); why != "" {
+			return agentrpc.Invalid("nginx does not accept this certificate: %s", why)
+		}
+	}
 	return nil
+}
+
+// tooWeak is why OpenSSL refuses c at Ubuntu's security level (2, 112 bits)
+// although Go reads it: nginx would not start with it.
+func tooWeak(c *x509.Certificate) string {
+	switch k := c.PublicKey.(type) {
+	case *rsa.PublicKey:
+		if k.N.BitLen() < 2048 {
+			return fmt.Sprintf("the RSA key of %s has %d bits, at least 2048 are needed", c.Subject.CommonName, k.N.BitLen())
+		}
+	case *ecdsa.PublicKey:
+		if k.Params().BitSize < 224 {
+			return fmt.Sprintf("the key of %s has %d bits, at least 224 are needed", c.Subject.CommonName, k.Params().BitSize)
+		}
+	}
+	// A root's own signature is not checked.
+	if bytes.Equal(c.RawIssuer, c.RawSubject) {
+		return ""
+	}
+	switch c.SignatureAlgorithm {
+	case x509.MD2WithRSA, x509.MD5WithRSA, x509.SHA1WithRSA, x509.DSAWithSHA1, x509.ECDSAWithSHA1:
+		return fmt.Sprintf("%s is signed with %s", c.Subject.CommonName, c.SignatureAlgorithm)
+	}
+	return ""
 }
 
 func (o *Ops) removeCustom(domain string) error {
@@ -293,7 +386,7 @@ func (o *Ops) removeCustom(domain string) error {
 		return err
 	}
 	defer d.Close()
-	return d.RemoveAll(domain)
+	return errors.Join(d.RemoveAll(domain), d.RemoveAll(asideName(domain)))
 }
 
 // RemoveSite removes what this package keeps for a site being deleted: its

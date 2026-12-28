@@ -196,6 +196,14 @@ func checkRestored(tree *sitefs.Root, siteRoot string) (string, error) {
 	return rel, nil
 }
 
+// StagePrefix starts the name of the folder a restore works in beside the
+// live site, and SwappedMark is the file in it once the site's own files may
+// be there.
+const (
+	StagePrefix = ".cg-restore-"
+	SwappedMark = "swapped"
+)
+
 // swapIn puts the restored tree in work/files live in place of the site's
 // root, importing each dump into its database on the way, and undoes all
 // of it if the site does not come up.
@@ -217,7 +225,7 @@ func (o *Ops) swapIn(ctx context.Context, s state.Site, work string, dumps []dum
 	// Staged beside the live root, on its filesystem, so the swap is one
 	// rename. A dot-name: no domain starts with one.
 	parentPath, base := filepath.Dir(s.RootPath), filepath.Base(s.RootPath)
-	stage, err := os.MkdirTemp(parentPath, ".cg-restore-")
+	stage, err := os.MkdirTemp(parentPath, StagePrefix)
 	if err != nil {
 		return err
 	}
@@ -247,6 +255,11 @@ func (o *Ops) swapIn(ctx context.Context, s state.Site, work string, dumps []dum
 		return rollbackDB(err)
 	}
 	defer parent.Close()
+	// From the swap on the folder may hold the only copy of the site from
+	// before: an agent that starts after this one died keeps it.
+	if err := os.WriteFile(filepath.Join(stage, SwappedMark), nil, 0o600); err != nil {
+		return rollbackDB(err)
+	}
 	if err := parent.Rename(staged, base, sitefs.Exchange); err != nil {
 		return rollbackDB(fmt.Errorf("swap the restored files in: %w", err))
 	}

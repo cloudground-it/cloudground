@@ -158,7 +158,9 @@ git rev-parse HEAD`, root, content, content)
 	first := ds[0]
 	h.check(t, "#24: the site serves the pushed commit", page(), "cg24-v1")
 	h.check(t, "#24: the build ran as the site user, not root", strings.TrimSpace(string(h.get(dom, "/built.txt").Body)), "built-by-"+user)
-	h.check(t, "#24: the repository was fetched as the site user", strings.TrimSpace(h.run("stat", "-c", "%U", root+"/tmp/cg-git/repo/.git").Out), user)
+	h.check(t, "#24: the repository was fetched as the site user", strings.TrimSpace(h.run("stat", "-c", "%U", root+"/tmp/cg-git").Out), user)
+	h.assert(t, "#24: no clone is left where the site's code could change it", h.run("sh", "-c", "ls -d "+root+"/tmp/cg-git/repo "+root+"/tmp/cg-git/objects").Out == "",
+		"%s", h.run("ls", "-la", root+"/tmp/cg-git"))
 	h.assert(t, "#24: the release holds no .git", h.run("test", "-e", root+"/releases/"+first.ReleaseID+"/.git").Code != 0, "%s", root+"/releases/"+first.ReleaseID)
 	h.assert(t, "#24: and nginx does not serve one", h.get(dom, "/.git/config").Code >= 400, "%s", h.get(dom, "/.git/config").CodeStr())
 	h.check(t, "#24: the release is in the deliveries as queued", fmt.Sprint(strings.Contains(string(mustGet(h, base+"/git-deploy")), `"outcome":"queued"`)), "true")

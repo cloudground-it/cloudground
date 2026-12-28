@@ -169,7 +169,7 @@ func TestDumpStreams(t *testing.T) {
 	if err := m.Dump(context.Background(), "site_db", &buf); err != nil {
 		t.Fatal(err)
 	}
-	if buf.String() != "-- dump\n" || fx.Calls()[0].Line() != "mariadb-dump --protocol=socket --single-transaction site_db" {
+	if buf.String() != "-- dump\n" || fx.Calls()[0].Line() != "mariadb-dump --protocol=socket --single-transaction --routines --events site_db" {
 		t.Fatalf("%q %v", buf.String(), fx.Calls())
 	}
 }
@@ -338,10 +338,10 @@ func TestImportScratchWithTriggers(t *testing.T) {
 	log := &sqlLog{}
 	fx := &FakeExec{}
 	m := &MariaDBAdmin{WorkDir: t.TempDir(), Tools: fx, execFn: log.exec("")}
-	if _, err := m.Import(context.Background(), "cgv_0123456789abcdef", strings.NewReader("CREATE DEFINER=root@localhost TRIGGER t"), ImportAs{Triggers: true}); err != nil {
+	if _, err := m.Import(context.Background(), "cgv_0123456789abcdef", strings.NewReader("CREATE DEFINER=root@localhost TRIGGER t"), ImportAs{Programs: true}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(log.stmts[1], "GRANT "+scopedWritePrivileges+", TRIGGER ON `cgv\\_0123456789abcdef`.*") {
+	if !strings.HasPrefix(log.stmts[1], "GRANT "+scopedWritePrivileges+", TRIGGER, CREATE ROUTINE, ALTER ROUTINE, EVENT ON `cgv\\_0123456789abcdef`.*") {
 		t.Fatalf("grant %q", log.stmts[1])
 	}
 	if fx.Calls()[0].Stdin != "CREATE DEFINER=CURRENT_USER TRIGGER t" {

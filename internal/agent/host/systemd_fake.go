@@ -26,6 +26,9 @@ type FakeSystemd struct {
 	FailJob map[string]string
 	// Err, when set, is returned by every call (a lost bus).
 	Err error
+	// LostAnswer is what StartTransient returns once the unit is started: the
+	// connection went as systemd answered.
+	LostAnswer error
 	// Now stamps ActiveEnter on start; nil means time.Now.
 	Now func() time.Time
 	pid uint32
@@ -432,7 +435,7 @@ func (f *FakeSystemd) StartTransient(ctx context.Context, unit, description stri
 		f.transient = map[string][]string{}
 	}
 	f.transient[unit] = append([]string(nil), argv...)
-	return nil
+	return f.LostAnswer
 }
 
 // TransientArgv returns the argv a transient unit was started with.

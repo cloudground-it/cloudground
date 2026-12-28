@@ -63,6 +63,8 @@ type Databases interface {
 // SFTP turns a site user's SFTP access on or off (ops/sftp).
 type SFTP interface {
 	SetAccess(ctx context.Context, user string, allow bool) error
+	// KeepClosed closes again the logins of a site whose SFTP is off.
+	KeepClosed(ctx context.Context, s state.Site) error
 	// RemoveShell ends the site's shells and removes its shell login
 	// (ops/sftp SPEC §5.5), before the site user goes.
 	RemoveShell(ctx context.Context, s state.Site) error

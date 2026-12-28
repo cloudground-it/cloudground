@@ -96,6 +96,8 @@ func typed(err error) error {
 		code, msg = agentrpc.CodeInvalid, "this is part of the site's layout, which the panel manages; it cannot be changed in the file manager"
 	case errors.Is(err, sitefs.ErrSymlink):
 		code, msg = agentrpc.CodeInvalid, "the path is a symlink; refusing to follow it"
+	case errors.Is(err, sitefs.ErrTooMany):
+		code, msg = agentrpc.CodeInvalid, "the folder has too many files to list here; open it over SFTP"
 	case errors.Is(err, sitefs.ErrNotRegular):
 		code, msg = agentrpc.CodeInvalid, "not a regular file"
 	case errors.Is(err, syscall.ENOTDIR):

@@ -102,6 +102,26 @@ func (st stagingService) free(prod, stg state.Site) error {
 	return nil
 }
 
+// disposable refuses to remove a copy that production still needs: one being
+// merged, and one whose merge failed half way and could not be put back.
+// What production had before that merge goes with the copy, and undoing it is
+// the only way back.
+func (st stagingService) disposable(prod, stg state.Site) error {
+	if st.busy(prod, []state.Site{stg})[stg.ID] == copyMerging {
+		return st.free(prod, stg)
+	}
+	kept, err := st.srv.Store.KeptStagingMerges()
+	if err != nil {
+		return err
+	}
+	for _, m := range kept {
+		if m.CopyID == stg.ID && m.Status == state.MergeFailed && !m.Restored {
+			return refuse(probConflict, "a merge of this staging copy failed and production was not put back: undo it first")
+		}
+	}
+	return nil
+}
+
 // ready is free for what needs a whole copy.
 func (st stagingService) ready(prod, stg state.Site) error {
 	if err := st.free(prod, stg); err != nil {

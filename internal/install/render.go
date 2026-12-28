@@ -24,6 +24,8 @@ var assets embed.FS
 type Vars struct {
 	// QUIC: this nginx has ngx_http_v3_module (`nginx -V`, on stderr).
 	QUIC bool
+	// HTTP2Directive: it takes "http2 on;" (1.25.1), not the listen parameter.
+	HTTP2Directive bool
 }
 
 // Render returns a managed file's content for v.

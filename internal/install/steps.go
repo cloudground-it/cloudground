@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudground-it/cloudground/internal/engine/nginx"
 	"github.com/cloudground-it/cloudground/internal/install/managed"
 	"github.com/cloudground-it/cloudground/internal/syspkg"
 )
@@ -157,8 +158,8 @@ type run struct {
 	mu      sync.Mutex
 	changed map[string]bool
 
-	quicOnce sync.Once
-	quic     bool
+	varsOnce sync.Once
+	probed   Vars
 }
 
 func (r *run) mark(id string) {
@@ -180,11 +181,12 @@ func (r *run) wasChanged(ids ...string) bool {
 
 // vars are the template inputs, probed once.
 func (r *run) vars(ctx context.Context) Vars {
-	r.quicOnce.Do(func() {
-		out, err := r.e.Cmd.Run(ctx, "nginx", "-V")
-		r.quic = err == nil && strings.Contains(out, "http_v3_module")
+	r.varsOnce.Do(func() {
+		if out, err := r.e.Cmd.Run(ctx, "nginx", "-V"); err == nil {
+			r.probed = Vars{QUIC: strings.Contains(out, "http_v3_module"), HTTP2Directive: nginx.HasHTTP2Directive(out)}
+		}
 	})
-	return Vars{QUIC: r.quic}
+	return r.probed
 }
 
 func ok(why string) (bool, string)   { return false, why }

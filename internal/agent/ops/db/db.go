@@ -57,6 +57,7 @@ type Ops struct {
 	regOnce sync.Once
 	reg     *Registry
 	scratch scratchServers
+	whole   sync.Map // database name -> *sync.RWMutex (holdWhole)
 }
 
 // Register wires this package's methods into the agent's RPC server.

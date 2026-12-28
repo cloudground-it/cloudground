@@ -54,7 +54,7 @@ func TestHelperExecRunsInItsOwnUnit(t *testing.T) {
 		}
 	}
 	for _, p := range append(slices.Clone(HelperProps), "MemoryMax=75%", "KillMode=mixed", "KillSignal=SIGINT", "TimeoutStopSec=20") {
-		if !hasProp(argv, p) {
+		if !hasProp(argv, TransientProp(p)) {
 			t.Errorf("argv lacks -p %q", p)
 		}
 	}

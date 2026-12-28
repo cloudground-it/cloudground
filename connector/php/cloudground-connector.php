@@ -1143,7 +1143,7 @@ final class TwoFactor
     public static function screen(): void
     {
         nocache_headers();
-        $reply = self::step(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')),
+        $reply = self::oneAtATime(strtoupper((string) ($_SERVER['REQUEST_METHOD'] ?? 'GET')),
             is_string($_COOKIE[self::COOKIE] ?? null) ? $_COOKIE[self::COOKIE] : '', wp_unslash($_POST));
         $reply->headers += ['Referrer-Policy' => 'no-referrer', 'X-Robots-Tag' => 'noindex'];
         $reply->emit();
@@ -1161,6 +1161,35 @@ final class TwoFactor
             return null;
         }
         return [$user, $rec, $m[2]];
+    }
+
+    /**
+     * step, with no other try of the same account beside it: posted
+     * together they would all read the same count of wrong codes, and count
+     * as one.
+     */
+    public static function oneAtATime(string $method, string $cookie, array $post): Reply
+    {
+        global $wpdb;
+        $p = $method === 'POST' ? self::pending($cookie) : null;
+        if ($p === null) {
+            return self::step($method, $cookie, $post);
+        }
+        $user = $p[0]->ID;
+        // Lock names are the whole server's: no other site can guess this one.
+        $lock = substr(hash_hmac('sha256', self::ACTION . ':' . $user, wp_salt()), 0, 60);
+        $got = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 10)', $lock));
+        // '0': others are at it even after ten seconds. null: a server without locks.
+        if ($got === '0') {
+            return self::over(__('Too many wrong codes. Please sign in again.', 'cloudground'));
+        }
+        // What was read before the lock may be old.
+        wp_cache_delete($user, 'user_meta');
+        try {
+            return self::step($method, $cookie, $post);
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
     }
 
     public static function step(string $method, string $cookie, array $post): Reply

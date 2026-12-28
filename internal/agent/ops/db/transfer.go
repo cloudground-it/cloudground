@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudground-it/cloudground/internal/agent/sitefs"
@@ -19,8 +20,38 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Dump streams database (or only tables of it) into w.
+// holdWhole keeps a database's replacement (write) and its dumps apart: a
+// nightly backup that read one half imported would pass its restore test,
+// and become the newest good backup. It waits as long as ctx does.
+func (o *Ops) holdWhole(ctx context.Context, database string, write bool) (release func(), err error) {
+	v, _ := o.whole.LoadOrStore(database, &sync.RWMutex{})
+	l := v.(*sync.RWMutex)
+	try, release := l.TryRLock, l.RUnlock
+	if write {
+		try, release = l.TryLock, l.Unlock
+	}
+	for !try() {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for another operation on the database %s: %w", database, ctx.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return release, nil
+}
+
+// Dump streams database (or only tables of it) into w, once a replacement
+// of it at work has ended.
 func (o *Ops) Dump(ctx context.Context, database string, w io.Writer, tables ...string) error {
+	release, err := o.holdWhole(ctx, database, false)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return o.dump(ctx, database, w, tables...)
+}
+
+func (o *Ops) dump(ctx context.Context, database string, w io.Writer, tables ...string) error {
 	if pg, ok, err := o.pgOfDatabase(ctx, database); err != nil {
 		return err
 	} else if ok {
@@ -45,12 +76,21 @@ func (o *Ops) Dump(ctx context.Context, database string, w io.Writer, tables ...
 // DumpFile dumps database (or only tables of it) into a new file at path,
 // readable by root only, and syncs it.
 func (o *Ops) DumpFile(ctx context.Context, database, path string, tables ...string) error {
+	release, err := o.holdWhole(ctx, database, false)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return o.dumpFile(ctx, database, path, tables...)
+}
+
+func (o *Ops) dumpFile(ctx context.Context, database, path string, tables ...string) error {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	if err := o.Dump(ctx, database, f, tables...); err != nil {
+	if err := o.dump(ctx, database, f, tables...); err != nil {
 		return err
 	}
 	return f.Sync()
@@ -103,6 +143,7 @@ type Replacement struct {
 	o        *Ops
 	database string
 	safety   string
+	release  func() // lets the database be dumped again
 }
 
 // RollbackPoint is the file holding the contents from before the import.
@@ -111,31 +152,21 @@ func (r *Replacement) RollbackPoint() string { return r.safety }
 // Replace saves database's current contents, then imports the dump at
 // path. A failed import is rolled back before Replace returns its error.
 // The caller ends a successful one with Commit, or Rollback when a later
-// step fails.
+// step fails; until then nothing else dumps or replaces the database.
 func (o *Ops) Replace(ctx context.Context, database, dump string, mode ImportMode) (*Replacement, error) {
 	if !o.known(ctx, database) || scratchNameRe.MatchString(database) {
 		return nil, agentrpc.Invalid("invalid database name")
 	}
-	dir := filepath.Join(o.WorkDir, "rollback")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, err
-	}
-	f, err := os.CreateTemp(dir, database+"-*.sql")
+	release, err := o.holdWhole(ctx, database, true)
 	if err != nil {
 		return nil, err
 	}
-	f.Close()
-	r := &Replacement{o: o, database: database, safety: f.Name()}
-	if err := o.DumpFile(ctx, database, r.safety); err != nil {
-		os.Remove(r.safety)
-		return nil, fmt.Errorf("create the database's rollback point: %w", err)
+	safety, err := o.rollbackPoint(ctx, database)
+	if err != nil {
+		release()
+		return nil, err
 	}
-	// Even a database without tables has a header in its dump. Rolling back
-	// to an empty file would leave nothing.
-	if fi, err := os.Stat(r.safety); err != nil || fi.Size() == 0 {
-		os.Remove(r.safety)
-		return nil, errors.Join(errors.New("the database's rollback point is empty: nothing was changed"), err)
-	}
+	r := &Replacement{o: o, database: database, safety: safety, release: sync.OnceFunc(release)}
 	if mode == Fresh {
 		if err := o.empty(ctx, database); err != nil {
 			return nil, r.Rollback(err)
@@ -147,11 +178,41 @@ func (o *Ops) Replace(ctx context.Context, database, dump string, mode ImportMod
 	return r, nil
 }
 
+// rollbackPoint dumps database into a new file of <work>/rollback. It has
+// its name only once whole: one an agent that died left is then good to
+// import (Sweep names those).
+func (o *Ops) rollbackPoint(ctx context.Context, database string) (string, error) {
+	dir := filepath.Join(o.WorkDir, "rollback")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, database+"-*.sql"+partial)
+	if err != nil {
+		return "", err
+	}
+	f.Close()
+	defer os.Remove(f.Name())
+	if err := o.dumpFile(ctx, database, f.Name()); err != nil {
+		return "", fmt.Errorf("create the database's rollback point: %w", err)
+	}
+	// Even a database without tables has a header in its dump. Rolling back
+	// to an empty file would leave nothing.
+	if fi, err := os.Stat(f.Name()); err != nil || fi.Size() == 0 {
+		return "", errors.Join(errors.New("the database's rollback point is empty: nothing was changed"), err)
+	}
+	path := strings.TrimSuffix(f.Name(), partial)
+	return path, os.Rename(f.Name(), path)
+}
+
+// partial ends the name of a rollback point still being written.
+const partial = ".part"
+
 // Rollback puts the saved contents back, exactly: the database is emptied
 // first, so tables the import created do not stay. The rollback point is
 // deleted only if that works; otherwise the error says where it is. It
 // returns cause, with the rollback's failure joined.
 func (r *Replacement) Rollback(cause error) error {
+	defer r.release()
 	// Its own deadline: a request that timed out must still be rolled back.
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Hour)
 	defer cancel()
@@ -167,7 +228,10 @@ func (r *Replacement) Rollback(cause error) error {
 }
 
 // Commit discards the rollback point.
-func (r *Replacement) Commit() { os.Remove(r.safety) }
+func (r *Replacement) Commit() {
+	os.Remove(r.safety)
+	r.release()
+}
 
 // charsetRe is a character set or collation name as information_schema
 // reports one.

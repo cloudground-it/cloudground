@@ -131,6 +131,9 @@ func TestRemoteAdapterArgsAndDefiner(t *testing.T) {
 	if got := strings.Join(m.dumpArgs("shop_data", "t1"), " "); got != "--protocol=tcp --single-transaction shop_data t1" {
 		t.Errorf("dump args %q", got)
 	}
+	if got := strings.Join(m.dumpArgs("shop_data"), " "); got != "--protocol=tcp --single-transaction --routines --events shop_data" {
+		t.Errorf("dump args of a whole database %q", got)
+	}
 	if got := strings.Join((&MariaDBAdmin{}).importArgs("/f", "d"), " "); got != strings.Join(ImportArgs("/f", "d"), " ") {
 		t.Errorf("local import args %q", got)
 	}

@@ -75,7 +75,7 @@ func (h *harness) backupSelective(t *testing.T) {
 	h.check(t, "control: another file is written", write("cg-e2e-other.txt", "keep-v1\n"), "200")
 	link, _ := os.Readlink(filepath.Join(srcRoot, "current"))
 	release := strings.TrimPrefix(strings.TrimPrefix(link, srcRoot+"/"), "./")
-	st, bb := h.api.post(fmt.Sprintf("/api/sites/%d/backups", src), nil)
+	st, bb := h.api.post(fmt.Sprintf("/api/sites/%d/backups", src), map[string]string{})
 	h.check(t, "#23: a backup to the SFTP destination succeeds and passes its restore test", h.api.waitTask(taskIDOf(bb), 10*time.Minute), "succeeded")
 	backupID := h.newestBackup(src, "full")
 	if st != 202 || backupID == 0 {

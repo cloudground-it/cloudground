@@ -110,6 +110,7 @@ final class Site
     /** user id => meta key => value */
     public static array $meta = [];
     public static array $mails = [];
+    public static array $uncached = [];
     public static bool $mailWorks = true;
     public static int $current = 0;
     public static array $actions = [];
@@ -391,7 +392,7 @@ function wp_validate_redirect($location, $fallback = '')
     $host = parse_url($location, PHP_URL_HOST);
     return $location !== '' && ($host === null || $host === 'example.com') ? $location : $fallback;
 }
-function wp_cache_delete($key, $group = '') { return true; }
+function wp_cache_delete($key, $group = '') { Site::$uncached[] = $group . ':' . $key; return true; }
 function get_num_queries() { return 7; }
 function wp_get_environment_type() { return Site::$environment; }
 function is_cart() { return Site::$isCart; }
@@ -427,6 +428,26 @@ final class FakeWpdb
         $this->queries[] = $sql;
         if (preg_match("/WHERE option_name = '([^']*)'/", $sql, $m) && isset($this->rows[$m[1]])) {
             return (object) ['option_name' => $m[1], 'option_value' => $this->rows[$m[1]]];
+        }
+        return null;
+    }
+
+    /** What GET_LOCK answers; $locked holds the names taken. */
+    public ?string $lock = '1';
+    public array $locked = [];
+
+    public function get_var($sql)
+    {
+        $this->queries[] = $sql;
+        if (preg_match("/^SELECT GET_LOCK\('([^']*)', \d+\)$/", $sql, $m)) {
+            if ($this->lock === '1') {
+                $this->locked[] = $m[1];
+            }
+            return $this->lock;
+        }
+        if (preg_match("/^SELECT RELEASE_LOCK\('([^']*)'\)$/", $sql, $m)) {
+            $this->locked = array_values(array_diff($this->locked, [$m[1]]));
+            return '1';
         }
         return null;
     }

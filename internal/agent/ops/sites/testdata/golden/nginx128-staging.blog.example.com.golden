@@ -4,7 +4,7 @@
 /ROOT/nginx/conf.d/cloudground-global.conf
 /ROOT/nginx/sites-enabled/staging.blog.example.com.conf
 /ROOT/php-masters/cg-site-7.conf
-/ROOT/srv/staging.blog.example.com/current/wp-content/mu-plugins/cloudground-connector.php 65687675e361ffb50fced635bddeb9f95203894c2bb9687605890b71ee730243
+/ROOT/srv/staging.blog.example.com/current/wp-content/mu-plugins/cloudground-connector.php 55230e64e73c3eec2a6f1a01fbffef8fc63d72ab29cac3e8f7c289ab7902f768
 /ROOT/systemd/cg-site-7.slice
 /ROOT/systemd/cloudground-php-cg-site-7.service
 ## /ROOT/nginx-auth/staging.blog.example.com.htpasswd -rw-r-----

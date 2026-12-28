@@ -729,7 +729,7 @@
     "remove": {
       "action": "Eliminar la copia",
       "title": "¿Eliminar «{copy}»?",
-      "hint": "Se eliminan los archivos, la base de datos y la dirección de la copia. Producción no cambia."
+      "hint": "Se eliminan los archivos, la base de datos y la dirección de la copia. Producción no cambia. Si habías fusionado esta copia con producción, esa fusión ya no se podrá deshacer."
     }
   },
   "guard": {

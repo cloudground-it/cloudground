@@ -7,6 +7,70 @@ nothing else.
 Entries say what a person running the panel will notice. The reasons and the measurements are in
 the commits.
 
+## v1.2.0
+
+- **a site can have up to five staging copies**, each with its own name and address: one for a
+  redesign, one for an update to try. The Staging page lists them, and each has a page of its own.
+- **you choose what goes from a copy to the live site**: the page shows what changed in the copy, by
+  plugin, theme, month of uploads and database table, and what the live site changed meanwhile. What
+  changed on both sides asks you which version stays. Merging leaves the rest of the live site alone.
+- **a merge that goes wrong puts everything back**: the pages are measured first, and the merge stops
+  if the copy does worse. Afterwards the live site is checked, and if a page gives errors it didn't
+  give before, files, uploads and tables all go back as they were. You can also undo the last merge
+  yourself, for 14 days. No backup repository is needed for this.
+- **a copy can be brought up to date from the live site** without losing the work done in it, or
+  started over. It keeps its address, password and certificate.
+- **restart the server from the panel**: Services has a Restart server button, and says when an update
+  is waiting for one. The panel follows the restart until the server answers again.
+- **schedule a restart**, for tonight or another day. Running backups and updates finish first, and
+  if they take over an hour the restart is skipped and an alert says why.
+- **"Update now" shows only when there is a new version**: Settings says which version runs, whether
+  there is a newer one and when that was last checked. "Check now" looks right away. While the
+  panel updates, a dialog follows it until the new version answers.
+
+Before this release the whole code was read again, looking for ways in and for lost data. These
+fixes come from there, and most of them concern every version up to v1.1.3:
+
+- **stopping a database import can no longer empty the site's database**: if the job was stopped, or
+  the panel restarted, just as the safety copy of the database was about to start, CloudGround took
+  an empty copy for a good one and put that back. SQL imports, database restores and the push of
+  staging tables were affected. Now the job stops and nothing changes.
+- **backups include the database's procedures, functions and events**: they were left out without a
+  word, so a restore lost them. WordPress itself has none; some plugins and custom sites do.
+- **a certificate nginx cannot use is refused when you add it**, with the reason, and the previous
+  one stays. A key that was too short passed the panel's check and then stopped every change to
+  every site.
+- **a site's own code can no longer read its git deploy key**, or run anything during a deploy.
+- **SFTP that is off stays off**: of two sites created at the same moment, one could accept its SFTP
+  keys although the panel said SFTP was off. The update closes it again on the sites you have.
+- **a PostgreSQL restore that is cut short changes nothing**: it could keep half of the data and say
+  it went well.
+- **a backup repository's password stays hidden when it has an @ in it**: accounts that can only
+  look saw part of it.
+- **a move from an old server that stops answering ends by itself** after three minutes, instead of
+  holding the site until a restart.
+- **codes of the WordPress two-factor sign-in are counted one by one**, also when many arrive
+  together.
+- **an update of Ubuntu's packages no longer interrupts a git deploy or a shell session**: the system
+  could restart them halfway.
+- **the first sites of a new server can be created at the same time**: MariaDB restarts once with the
+  first database, and a site created just then failed.
+- **the panel opens faster from far away**: its own port, 8443, now speaks HTTP/2.
+
+The security findings are listed in `docs/security-model.md`, under "Findings of the third review".
+
+**After updating, take a new backup** of the sites whose database has procedures, functions or
+events: the backups you already have lack them. If you don't know, run "Back up now" on each site.
+
+**A staging copy made before this update** stays, under the name "Staging". CloudGround has no record
+of how it started, so it asks you about nearly every difference: answer them, or open the copy,
+choose Update copy and start over from the live site. `cgctl safe-push` and the API routes for
+staging work as before, on the copy at `staging.<domain>`.
+
+**Upgrading from v1.1.3** is one update, from the panel or with `cgctl update`. HTTP/2 on port 8443
+and the protection of deploys from Ubuntu's updates come with the installer: on a server you already
+have, run `cgctl install` as root to get them.
+
 ## v1.1.3
 
 - **after a WordPress update, browsers get the new version's styles and scripts**: the server

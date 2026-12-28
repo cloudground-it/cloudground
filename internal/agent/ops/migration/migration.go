@@ -227,7 +227,7 @@ func (o *Ops) Import(ctx context.Context, p rpc.MigrationParams) (rpc.MigrationR
 	defer os.RemoveAll(work)
 	lim := o.limits(p)
 	archiveRel, sqlRel := siteRel(p.Archive), siteRel(p.SQL)
-	archive, size, err := stage(r, archiveRel, work, "archive.tar.gz", lim.MaxBytes)
+	archive, size, err := o.stage(r, archiveRel, work, "archive.tar.gz", lim)
 	if err != nil {
 		return rpc.MigrationResult{}, fmt.Errorf("read the migration archive: %w", err)
 	}
@@ -235,7 +235,7 @@ func (o *Ops) Import(ctx context.Context, p rpc.MigrationParams) (rpc.MigrationR
 	var dump string
 	var tables []string
 	if p.SQL != "" {
-		f, _, err := stage(r, sqlRel, work, "dump.sql", lim.MaxBytes)
+		f, _, err := o.stage(r, sqlRel, work, "dump.sql", lim)
 		if err != nil {
 			return rpc.MigrationResult{}, fmt.Errorf("read the database dump: %w", err)
 		}
@@ -317,7 +317,8 @@ func (o *Ops) Import(ctx context.Context, p rpc.MigrationParams) (rpc.MigrationR
 // stage copies the regular file rel of the site's tree, never following a
 // symlink at its name, into dir as name, and returns the copy, open for
 // reading at its start, and its size.
-func stage(r *sitefs.Root, rel, dir, name string, limit int64) (*os.File, int64, error) {
+func (o *Ops) stage(r *sitefs.Root, rel, dir, name string, lim Limits) (*os.File, int64, error) {
+	limit := lim.MaxBytes
 	in, err := r.OpenFile(rel, unix.O_RDONLY|unix.O_NOFOLLOW, 0)
 	if err != nil {
 		return nil, 0, fileError(err)
@@ -329,6 +330,13 @@ func stage(r *sitefs.Root, rel, dir, name string, limit int64) (*os.File, int64,
 	}
 	if !fi.Mode().IsRegular() || fi.Size() == 0 {
 		return nil, 0, agentrpc.Invalid("%s must be a non-empty regular file", rel)
+	}
+	// By its size, not by what it takes on disk: the copy of a file with
+	// holes has none.
+	if free, err := o.freeSpace(dir); err != nil {
+		return nil, 0, err
+	} else if fi.Size() > free-lim.Reserve {
+		return nil, 0, agentrpc.Invalid("%s (%d bytes) does not fit in the space free on this server (%d bytes, with the reserve)", rel, fi.Size(), free)
 	}
 	out, err := os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {

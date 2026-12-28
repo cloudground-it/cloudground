@@ -127,15 +127,47 @@ func TestOpenSealsPlaintextRepositoryPasswords(t *testing.T) {
 
 func TestSplitRepo(t *testing.T) {
 	for in, want := range map[string][2]string{
-		repoPlain:                  {repoSealed, "repo-pass-0f3a"},
-		repoSealed:                 {repoSealed, ""},
-		"rest:https://host/cg":     {"rest:https://host/cg", ""},
-		"rest:https://user@host/":  {"rest:https://user@host/", ""},
-		"s3:s3.example.com/bucket": {"s3:s3.example.com/bucket", ""},
-		"/var/backups/cloudground": {"/var/backups/cloudground", ""},
+		repoPlain:              {repoSealed, "repo-pass-0f3a"},
+		repoSealed:             {repoSealed, ""},
+		"rest:https://host/cg": {"rest:https://host/cg", ""},
+		// An "@" in the user name, and one in the password.
+		"rest:https://me@example.com:pw@host/cg": {"rest:https://me@example.com:{sealed}@host/cg", "pw"},
+		"rest:https://backup:pa@ss@host/cg":      {"rest:https://backup:{sealed}@host/cg", "pa@ss"},
+		"s3:https://key@endpoint/a:b@c":          {"s3:https://key@endpoint/a:b@c", ""},
+		"rest:https://user@host/":                {"rest:https://user@host/", ""},
+		"s3:s3.example.com/bucket":               {"s3:s3.example.com/bucket", ""},
+		"/var/backups/cloudground":               {"/var/backups/cloudground", ""},
 	} {
 		if stored, pw := splitRepo(in); stored != want[0] || pw != want[1] {
 			t.Errorf("splitRepo(%q) = %q, %q", in, stored, pw)
 		}
+	}
+}
+
+// Before v1.2.0 a password with an "@" was sealed only up to it. The part
+// left in the row is sealed on Open, and the URL reads whole before and after.
+func TestOpenSealsTheRestOfAPassword(t *testing.T) {
+	const plain, half, whole = "rest:https://backup:pa@ssw0rd@host/cg", "rest:https://backup:{sealed}@ssw0rd@host/cg", "rest:https://backup:{sealed}@host/cg"
+	s, path := newStore(t)
+	if err := s.setSecret(s.db, repoSecretName(half), "pa"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE panel_settings SET backup_repository=? WHERE id=1`, half); err != nil {
+		t.Fatal(err)
+	}
+	if ps, err := s.PanelSettings(); err != nil || ps.BackupRepository != plain {
+		t.Fatalf("before: %q, %v", ps.BackupRepository, err)
+	}
+	s.Close()
+	s2, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s2.Close()
+	if rows := rawRepos(t, s2); len(rows) != 1 || rows[0] != whole {
+		t.Fatalf("rows after Open: %v", rows)
+	}
+	if ps, err := s2.PanelSettings(); err != nil || ps.BackupRepository != plain {
+		t.Fatalf("after: %q, %v", ps.BackupRepository, err)
 	}
 }

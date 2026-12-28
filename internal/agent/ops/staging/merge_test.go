@@ -597,6 +597,31 @@ func TestWhatADeadAgentLeftBesideAFileGoes(t *testing.T) {
 	gone("update", own)
 }
 
+// The uploads are the site's to write: a link among them that leads to its
+// .ssh does not take the merge there.
+func TestMergeDoesNotFollowALinkAmongTheUploads(t *testing.T) {
+	ctx := context.Background()
+	f := newPair(t)
+	f.set(t, f.stg, "wp-content/uploads/k/shell_keys", "theirs")
+	ssh := filepath.Join(f.prod.RootPath, ".ssh")
+	if err := os.MkdirAll(ssh, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p := rpc.StagingMergeParams{Production: f.prod, Staging: f.stg, Merge: 9, Items: picks(f.compared(t), nil), Part: "media"}
+	if _, err := f.Prepare(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("../../.ssh", filepath.Join(f.prod.RootPath, "shared/uploads/k")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Apply(ctx, p); agentrpc.AsError(err) == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("apply = %v", err)
+	}
+	if left, _ := os.ReadDir(ssh); len(left) != 0 {
+		t.Fatalf(".ssh holds %v", left)
+	}
+}
+
 // Only the newest merge of a production site can be undone, and a site's
 // records go with it.
 func TestSettleForgetsOlderMerges(t *testing.T) {

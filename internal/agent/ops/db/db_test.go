@@ -483,6 +483,57 @@ func TestReplaceRefusesAnEmptyRollbackPoint(t *testing.T) {
 	}
 }
 
+// A dump waits for a replacement at work: read half way, it would pass its
+// restore test all the same.
+func TestDumpWaitsForAReplacement(t *testing.T) {
+	f := newFixture(t)
+	dump := filepath.Join(t.TempDir(), "in.sql")
+	os.WriteFile(dump, []byte("-- the snapshot"), 0o600)
+	tx, err := f.o.Replace(context.Background(), "site_3", dump, Over)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if err := f.o.Dump(ctx, "site_3", io.Discard); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("dumped a database being replaced: %v", err)
+	}
+	if err := f.o.Dump(context.Background(), "site_4", io.Discard); err != nil {
+		t.Fatalf("another database waits too: %v", err)
+	}
+	done := make(chan error)
+	go func() { done <- f.o.Dump(context.Background(), "site_3", io.Discard) }()
+	tx.Commit()
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// Nor does one that failed keep it.
+	f.m.OnImport = func(string, string) error { return errors.New("no") }
+	if _, err := f.o.Replace(context.Background(), "site_3", dump, Over); err == nil {
+		t.Fatal("a failed import is no error")
+	}
+	f.m.OnImport = nil
+	if err := f.o.Dump(context.Background(), "site_3", io.Discard); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The sweep removes a rollback point never finished, and keeps a whole one.
+func TestSweepKeepsRollbackPoints(t *testing.T) {
+	f := newFixture(t)
+	dir := filepath.Join(f.o.WorkDir, "rollback")
+	os.MkdirAll(dir, 0o700)
+	for _, n := range []string{"site_3-1.sql", "site_3-2.sql.part"} {
+		os.WriteFile(filepath.Join(dir, n), []byte("x"), 0o600)
+	}
+	if err := f.o.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*")); len(left) != 1 || filepath.Base(left[0]) != "site_3-1.sql" {
+		t.Fatalf("left %v", left)
+	}
+}
+
 // A site's primary database and account are made together, the account
 // granted all of the database (escaped), and both recorded; a refused
 // request runs no SQL.
@@ -565,8 +616,32 @@ func TestTuneOnceAndWaitForTheServer(t *testing.T) {
 		return nil
 	}
 	sd := f.o.Systemd.(*host.FakeSystemd)
-	f.o.Systemd = restartHook{sd, func() { mu.Lock(); down = 3; mu.Unlock() }}
+	f.m.OnQuery = func(string, []any) ([]string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if down > 0 {
+			sqlWhileDown++
+		}
+		return nil, nil
+	}
 	var wg sync.WaitGroup
+	// Another site's provisioning looks for its database just as the
+	// server restarts.
+	f.o.Systemd = restartHook{sd, func() {
+		mu.Lock()
+		down = 3
+		mu.Unlock()
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := f.o.Exists(context.Background(), "site_20"); err != nil {
+				t.Error(err)
+			}
+			if _, err := f.o.CreateDB(context.Background(), rpc.SiteDatabaseParams{Site: state.Site{ID: 20}, Name: "site_20"}); err != nil {
+				t.Error(err)
+			}
+		}()
+	}}
 	for i := 0; i < 4; i++ {
 		wg.Add(1)
 		go func(i int) {

@@ -27,7 +27,6 @@ import (
 // Where the work happens, inside the site's own tmp/ (SPEC §2).
 const (
 	WorkDir    = "tmp/cg-git"
-	repoDir    = "repo"
 	exportDir  = "export"
 	knownHosts = "known_hosts"
 )
@@ -46,27 +45,34 @@ const commitMark = "CG-COMMIT "
 // repository, $3 the branch, $4 the release ID, $5 "key" when a deploy key
 // is on standard input. Everything it prints, both streams, is the output;
 // the last line is the commit.
+//
+// The clone is made anew, its configuration in the service's own /tmp. One
+// kept in the site's tree is the site's to write: a hook or an insteadOf in
+// its .git ran in the next deploy with the deploy key at hand. The objects
+// alone are in the site's tree: /tmp may be memory, and they name themselves
+// by their content.
 const fetchScript = `exec 2>&1
 set -eu
 umask 022
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp" "$1/objects"' EXIT
 export HOME="$tmp" GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_ALLOW_PROTOCOL=https:ssh:file
-ssh_cmd="ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$1/known_hosts"
+ssh_cmd="ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=$1/known_hosts"
 if [ "$5" = key ]; then
 	( umask 077; cat > "$tmp/key" )
 	ssh_cmd="$ssh_cmd -i $tmp/key"
 fi
 export GIT_SSH_COMMAND="$ssh_cmd"
 cd "$1"
-[ -d repo/.git ] || { rm -rf repo; git init -q repo; }
-git -C repo remote remove origin 2>/dev/null || true
-git -C repo remote add origin "$2"
-git -C repo fetch --quiet --depth 1 --no-tags origin "+refs/heads/$3:refs/remotes/origin/$3"
-commit=$(git -C repo rev-parse "refs/remotes/origin/$3^{commit}")
-rm -rf export
+rm -rf repo objects export
+export GIT_OBJECT_DIRECTORY="$1/objects"
+git init -q --template= "$tmp/repo"
+repo() { git -C "$tmp/repo" -c core.hooksPath=/dev/null "$@"; }
+repo remote add origin "$2"
+repo fetch --quiet --depth 1 --no-tags origin "+refs/heads/$3:refs/remotes/origin/$3"
+commit=$(repo rev-parse "refs/remotes/origin/$3^{commit}")
 mkdir -p "export/$4"
-git -C repo archive --format=tar "$commit" | tar -x -f - -C "export/$4"
+repo archive --format=tar "$commit" | tar -x -f - -C "export/$4"
 [ -n "$(ls -A "export/$4")" ] || { echo "the branch has no files"; exit 1; }
 echo "` + commitMark + `$commit"
 `
@@ -116,8 +122,13 @@ func FetchService(s state.Site, p rpc.GitSyncParams) host.Service {
 	if p.DeployKey != "" {
 		hasKey = "key"
 	}
-	return service(s, "", "fetch", filepath.Join(root, WorkDir), FetchLimit,
+	svc := service(s, "", "fetch", filepath.Join(root, WorkDir), FetchLimit,
 		[]string{"/bin/sh", "-c", fetchScript, "cg-git", filepath.Join(root, WorkDir), p.Repo, p.Branch, p.ReleaseID, hasKey})
+	// The site's own code runs as the same user: without a user namespace
+	// between them it could read the key in this service's /tmp through
+	// /proc/<pid>/root while the fetch lasts.
+	svc.Props = append(svc.Props, "PrivateUsers=yes")
+	return svc
 }
 
 // BuildService is the build's service.

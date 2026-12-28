@@ -6,7 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // shadowWithDB returns ShadowAccounts over a FakeExec and account databases
@@ -236,5 +239,50 @@ func TestFakeAccountsMatchesTheContract(t *testing.T) {
 	}
 	if err := f.CreateUser(ctx, UserSpec{Name: "-o"}); !errors.Is(err, ErrInvalidName) {
 		t.Fatalf("%v", err)
+	}
+}
+
+// gpasswd reads the group before it locks /etc/group and writes back what it
+// read, so two at once lose a member: the tools run one at a time, whatever
+// ShadowAccounts they come from.
+func TestAccountsToolsNeverRunTogether(t *testing.T) {
+	var running, most atomic.Int32
+	slow := func(FakeCall) FakeReply {
+		if n := running.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		time.Sleep(2 * time.Millisecond)
+		running.Add(-1)
+		return FakeReply{}
+	}
+	a, _ := shadowWithDB(t, slow)
+	b, _ := shadowWithDB(t, slow)
+	var wg sync.WaitGroup
+	for i := range 12 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			var err error
+			switch i % 3 {
+			case 0:
+				err = a.AddToGroup(context.Background(), "cg-site-1", "cg-sftp-off")
+			case 1:
+				err = b.AddToGroup(context.Background(), "cg-site-2", "cg-sftp-off")
+			case 2:
+				err = b.DeleteUser(context.Background(), "cg-site-2", false)
+			}
+			if err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if most.Load() != 1 {
+		t.Fatalf("%d tools ran at once", most.Load())
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := a.AddToGroup(ctx, "cg-site-1", "cg-sftp-off"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled call: %v", err)
 	}
 }

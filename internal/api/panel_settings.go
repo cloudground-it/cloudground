@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -206,15 +205,15 @@ var secretKeys = []string{
 	state.SecretCloudflarePurgeToken,
 }
 
-// repoPasswordRe finds the password of a URL's userinfo, as in
-// rest:https://user:secret@host/ or s3:https://key:secret@endpoint/bucket.
-var repoPasswordRe = regexp.MustCompile(`(://[^/@:]*:)[^/@]+@`)
-
 // maskRepositoryCredentials hides a password in a restic repository
 // string: every global viewer reads the settings, and that password opens
 // every backup.
 func maskRepositoryCredentials(repo string) string {
-	return repoPasswordRe.ReplaceAllString(repo, "${1}"+secretMask+"@")
+	start, end := state.RepoPassword(repo)
+	if end == 0 {
+		return repo
+	}
+	return repo[:start] + secretMask + repo[end:]
 }
 
 // shownSecret is how a secret appears to role: "" when unset, the secretMask

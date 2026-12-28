@@ -189,6 +189,9 @@ Interface `Accounts`: `CreateUser`, `DeleteUser`, `LockUser`, `UnlockUser`,
 
 Tools: `useradd`, `userdel`, `usermod` (`-L`, `-U`, `-e`), `groupadd`,
 `groupdel`, `gpasswd` (`-a`, `-d`), `chpasswd` (password on stdin).
+One at a time in the process: `gpasswd` reads the group before it locks
+`/etc/group` and writes back what it read, so of 24 members added at the same
+moment 1 was left (measured, shadow 4.13; `usermod -aG` kept 24).
 
 Exit codes, from the man pages and **measured** on Ubuntu 24.04 (shadow
 4.13), Ubuntu 26.04 (shadow 4.17.4) and Debian 13:
@@ -249,13 +252,16 @@ PostgreSQL server; there is no PostgreSQL on the box.
   system, no home, a private `/tmp`, no capabilities, `AF_INET`/`AF_INET6` only, 1 GiB of memory and the
   data timeout. The password and the CA reach them as service credentials (files in a `0700`
   directory of the work directory, removed after the run), never an argument; host, port, user,
-  database and `PGSSLMODE=verify-full` are environment. The reason: a dump is the tenant's data, and
+  database and `PGSSLMODE=verify-full` are environment. Each runs in a `cg-helper-<tool>-…` unit that
+  is stopped (`SIGKILL`) when the request ends, as a helper's (below). The reason for the sandbox: a dump is the tenant's data, and
   `psql` runs the meta-commands in it (`\!` runs a shell), so nothing it reads may hold anything of
   this machine or of the administrator.
 - `Dump` is `pg_dump --format=plain --no-owner --no-acl` as the administrator. `Restore(database,
   role, r)` makes a short-lived login role `cgq_<16 hex>` allowed to act as `role` (the database's
-  owner role), runs `psql -v ON_ERROR_STOP=1 --single-transaction` as it with `role=<role>` (objects are
-  then the owner's), and drops the login afterwards, whatever happens.
+  owner role), runs `psql -v ON_ERROR_STOP=1` as it with `role=<role>` (objects are
+  then the owner's), and drops the login afterwards, whatever happens. What `psql` reads is `BEGIN;`,
+  the dump, `COMMIT;` and a `SELECT` whose answer must come back: with `--single-transaction` it also
+  committed a dump cut short, since it cannot tell the end of its input from an agent that died.
 
 ## mariadb — admin over the driver, dump and import over the tools
 
@@ -293,7 +299,7 @@ The agent's database domain over it is `internal/agent/ops/db`.
   `ImportAs.Site` import on a remote server signs in as the account itself with the password the
   panel sent (`ImportAs.SitePassword`, `loginAccount`), DEFINER `CURRENT_USER`, so the site's
   triggers and views keep their owner. Without that password it falls back to a throwaway `cgq_`
-  account scoped to exactly that one database (`GRANT … ON ``<db>``.* `` with `TRIGGER`, host part
+  account scoped to exactly that one database (`GRANT … ON ``<db>``.* `` with `TRIGGER`, `EVENT` and the routine privileges, host part
   `` `%` ``, `REQUIRE SSL` under TLS), dropped afterwards, DEFINER `CURRENT_USER`; `Import` returns
   an `ImportNote` so the caller can warn that objects with a definer will not run. `Unborrow` does
   nothing. Errors never include the password.
@@ -321,11 +327,15 @@ The agent's database domain over it is `internal/agent/ops/db`.
   an import cannot read another database, the dump streams
   (`integration_test.go`).
 - **`Dump(ctx, db, w, tables…)`**: `mariadb-dump --protocol=socket
-  --single-transaction db [tables…]`, stdout streamed into `w`. Root (socket
-  auth). Table names follow the database rule, so none can read as an
+  --single-transaction [--routines --events] db [tables…]`, stdout streamed
+  into `w`. Root (socket auth). A whole database is dumped with its procedures,
+  functions and events, which the tool otherwise leaves out in silence: a
+  restore and a rollback empty the database first, so what the dump lacks is
+  lost. A dump of some tables has only them. Table names follow the database rule, so none can read as an
   option.
 - **`DumpAs(ctx, as, db, w, tables…)`** (Quarry's signed-in users,
-  Fase 9b): the same argv after `--defaults-file=<file>`, a 0600
+  Fase 9b): the same argv, never with `--routines --events` (the server
+  refuses the whole dump to a user who may not read those), after `--defaults-file=<file>`, a 0600
   root-only file in the work dir holding `as.User` (a site name,
   `site.ValidDBName`) and `as.Password` (never empty, no NUL, CR or LF),
   removed when the dump ends. The server then dumps what that user may
@@ -364,7 +374,8 @@ The agent's database domain over it is `internal/agent/ops/db`.
   - `as.Login`: a signed-in database user with its own password (the
     defaults file of `DumpAs`): nothing is created, granted or borrowed,
     and every `DEFINER=` becomes `` `<user>`@`localhost` ``;
-  - `as.Triggers`: a read-write scoped account with `TRIGGER` too;
+  - `as.Programs`: a read-write scoped account with `TRIGGER`, `EVENT`,
+    `CREATE ROUTINE` and `ALTER ROUTINE` too;
   - otherwise a read-write scoped account, dropped afterwards.
   Every `DEFINER=` clause becomes `` `site_<id>`@`localhost` `` (or
   `CURRENT_USER` for a scoped account), so no account of the importing side
@@ -548,6 +559,14 @@ Interface `Nginx`: `Test`, `Reload`, `BuildInfo`.
   working directory, `IgnoreSIGPIPE=no`, `TimeoutStopSec=5`, the
   properties, `RuntimeMaxSec`, `--setenv`, and the terminal (`TTYPath`,
   `StandardInput=tty-force`, …) or `--pipe`;
+- **a sandbox line as a transient unit keeps it** (`TransientProp`):
+  systemd writes `RestrictNamespaces=yes` to a transient unit's file as an
+  empty value, which it reads back as no restriction. A daemon-reload
+  between the unit's creation and its start (the agent asks for one at
+  every change of a site) started the run without it: 42 of 300 under
+  constant reloads, systemd 255. `RestrictNamespaces=uts` is read back as
+  written, and 0 of 300 got through. A UTS namespace takes a capability no
+  site's code has. The PHP masters' units are files, and keep `yes`;
 - **no expansion of the command** (R-10.5): systemd expands `$VAR` and
   `${VAR}` in ExecStart's arguments, so a wp-cli search-replace value or a
   cron job's line holding `$HOME` reached the command expanded. Where

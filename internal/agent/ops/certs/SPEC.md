@@ -92,19 +92,29 @@ Params `{names}`; result `{certs: name → {exists, not_after, issuer, custom, n
 
 Params `{site, fullchain, key, remove}`.
 
-- `remove: true` → `<CustomCertDir>/<domain>` is removed (§5's removal),
-  then the site is re-rendered: nginx goes back to Let's Encrypt or the
-  fallback certificate.
+- `remove: true` → `<CustomCertDir>/<domain>` is renamed aside
+  (`.<domain>.aside`), the site is re-rendered (nginx goes back to Let's
+  Encrypt or the fallback certificate), then what is aside is removed.
 - Otherwise:
   - `fullchain` and `key` must form a pair (`tls.X509KeyPair`), else `invalid`
     "the certificate and key do not form a pair";
   - the leaf must cover the domain (`VerifyHostname`), else `invalid` "the
     certificate does not cover <domain>";
   - it must not be expired, else `invalid` "the certificate expired on
-    <date>".
-- Then `<CustomCertDir>/<domain>/` (0700) receives `privkey.pem` (0600) and
-  `fullchain.pem` (0644), each written by atomic replace (temp, fsync,
-  rename). The site is re-rendered and its files returned.
+    <date>";
+  - no certificate of the chain may be one OpenSSL refuses at Ubuntu's
+    security level 2 though Go reads it: an RSA key under 2048 bits, an EC
+    key under 224, a signature with MD5 or SHA-1 (but a root's own), else
+    `invalid` "nginx does not accept this certificate: …".
+- Then `privkey.pem` (0600) and `fullchain.pem` (0644) are written in
+  `<CustomCertDir>/.<domain>.aside/` (0700), which takes the place of
+  `<CustomCertDir>/<domain>/` in one rename (`RENAME_EXCHANGE`): nginx never
+  finds a certificate with another's key. The site is re-rendered and its
+  files returned; what is aside is removed.
+- **When the site cannot be applied** (either way) what is aside goes back
+  and the site is rendered once more. nginx reads every site's certificate at
+  each test: one it refuses, left on disk, failed the apply of every site,
+  and nginx's next start.
 
 ## 5. On site deletion (`RemoveSite`)
 

@@ -33,7 +33,8 @@ func TestNeedrestartOverride(t *testing.T) {
 	}
 	for _, u := range []string{"cg-helper-restic-1-2.service", "cg-restic-1-2.service", "cg-scan-cg-site-1-1-2.service",
 		"cg-wp-cg-site-1-1-2.service", "cg-malware-signatures-1-2.service", "cg-clamav-install-1-2.service",
-		"cg-apt-1-2.service", "cg-helper-test-1.service"} {
+		"cg-apt-1-2.service", "cg-helper-test-1.service", "cg-git-cg-site-1-1-2.service", "cg-git-build-cg-site-1-1-2.service",
+		"cg-shell-1-2.service", "cg-runtime-1-2.service", "cg-app-prep-cg-site-1-1-2.service", "cg-fn-prep-1-1-2.service"} {
 		if !match(u) {
 			t.Errorf("%s is not kept from needrestart", u)
 		}

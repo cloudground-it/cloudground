@@ -33,8 +33,15 @@ func (o *Ops) Exists(ctx context.Context, name string) (bool, error) {
 	return o.exists(ctx, 0, name)
 }
 
-// exists reports whether server (0: the box's own) has a database called name.
+// exists reports whether server (0: the box's own) has a database called
+// name. On the box's own it waits for a first tuning (Tune), which restarts
+// the server: sites made at the same moment on a new machine failed on its
+// socket.
 func (o *Ops) exists(ctx context.Context, server int64, name string) (bool, error) {
+	if server == 0 {
+		o.tuneMu.Lock()
+		defer o.tuneMu.Unlock()
+	}
 	m, err := o.mariaOfServer(server)
 	if err != nil {
 		return false, err

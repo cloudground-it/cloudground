@@ -23,7 +23,7 @@ could not make a folder beside it), made through `sitefs` (`MkdirAll`, owned by 
 
 | Path | What |
 |---|---|
-| `repo/` | the clone, kept between runs: only the changes are fetched |
+| `objects/` | the fetched objects, removed when the script ends |
 | `known_hosts` | the SSH host keys seen, pinned after the first connection (§3) |
 | `export/<release id>/` | the branch's tree at the fetched commit, no `.git`; `DeployRelease`'s source |
 
@@ -35,7 +35,9 @@ inside `tmp/`, which backups leave out (`backup.TransientDirs`). Nothing here is
 
 One transient service, `cg-git-<user>-<nanoseconds>.service`: the site user, the site's slice, the
 working directory `tmp/cg-git`, the site's run sandbox (`phpfpm.RunSandbox`: the site's own tree
-and nothing of any other site, a private `/tmp`, no setuid, no capabilities), 20 minutes
+and nothing of any other site, a private `/tmp`, no setuid, no capabilities) with
+`PrivateUsers=yes` (the site's own code runs as the same user, and without a user namespace between
+them it read the deploy key through `/proc/<pid>/root`, measured on 24.04), 20 minutes
 (`RuntimeMaxSec`), an environment of its own (`PATH`, `LANG`, `HOME` the private `/tmp`,
 `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`,
 `GIT_ALLOW_PROTOCOL=https:ssh:file`; nothing of the agent's). The script, with the repository, the
@@ -43,12 +45,15 @@ branch and the release ID as arguments (never spliced into the text), does:
 
 1. with a deploy key, it is read from standard input into a private-`/tmp` file of mode 0600, which
    is removed when the script ends, and `GIT_SSH_COMMAND` is `ssh -i <key> -o IdentitiesOnly=yes
-   -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=<known_hosts>`:
+   -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=<known_hosts>`:
    the first connection to a forge pins its host key, a later change of it is refused. Without a
    key the same command has no `-i`, and with `HOME` empty of keys and `IdentitiesOnly=yes` no
    identity is offered;
-2. `git init` the clone when there is none, set `origin` to the repository, and
-   `git fetch --depth 1 --no-tags origin +refs/heads/<branch>:refs/remotes/origin/<branch>`;
+2. `git init` a new clone in the private `/tmp`, without template or hooks
+   (`core.hooksPath=/dev/null`), its objects in `tmp/cg-git/objects` (`/tmp` may be memory), and `git fetch --depth 1 --no-tags origin +refs/heads/<branch>:refs/remotes/origin/<branch>`.
+   Every deploy fetches the branch's one commit whole. The clone was once kept in `tmp/cg-git/repo`,
+   where the site's code could write a hook that the next deploy ran with the key (one still there is
+   removed);
 3. `git rev-parse` the fetched ref (the commit), empty `export/`, and `git archive <commit> | tar -x`
    into `export/<release id>/` (so no `.git`, and `export-ignore` is honoured); the commit is the
    first line of the script's output, `CG-COMMIT <sha>`.

@@ -171,6 +171,9 @@ func TestEveryBackupGetsItsRestoreTest(t *testing.T) {
 func TestRepositoryPasswordIsMasked(t *testing.T) {
 	cases := [][2]string{
 		{"rest:https://backup:s3cret@backups.example.com/repo", "rest:https://backup:••••••••@backups.example.com/repo"},
+		{"rest:https://me@example.com:s3cret@host/repo", "rest:https://me@example.com:••••••••@host/repo"},
+		{"rest:https://backup:pa@ss:w0rd@host:8000/repo", "rest:https://backup:••••••••@host:8000/repo"},
+		{"s3:https://key@endpoint/a:b@c", "s3:https://key@endpoint/a:b@c"},
 		{"sftp:user@host:/srv/restic", "sftp:user@host:/srv/restic"},
 		{"/mnt/backups", "/mnt/backups"},
 	}
