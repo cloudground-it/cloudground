@@ -637,6 +637,9 @@ func TestTuneOnceAndWaitForTheServer(t *testing.T) {
 			if _, err := f.o.Exists(context.Background(), "site_20"); err != nil {
 				t.Error(err)
 			}
+			if _, err := f.o.CreateDB(context.Background(), rpc.SiteDatabaseParams{Site: state.Site{ID: 20}, Name: "site_20"}); err != nil {
+				t.Error(err)
+			}
 		}()
 	}}
 	for i := 0; i < 4; i++ {
