@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudground-it/cloudground/internal/engine/nginx"
 	"github.com/cloudground-it/cloudground/internal/install"
 	"github.com/cloudground-it/cloudground/internal/install/managed"
 	"github.com/cloudground-it/cloudground/internal/units"
@@ -30,12 +31,13 @@ func (h *harness) installer(t *testing.T) {
 
 	h.installedModes(t)
 
-	quic := strings.Contains(h.run("nginx", "-V").Err, "http_v3_module")
+	build := h.run("nginx", "-V").Err
+	vars := install.Vars{QUIC: strings.Contains(build, "http_v3_module"), HTTP2Directive: nginx.HasHTTP2Directive(build)}
 	for _, f := range managed.Files {
 		if f.Kind != managed.Rendered {
 			continue
 		}
-		want, err := install.Render(f, install.Vars{QUIC: quic})
+		want, err := install.Render(f, vars)
 		if err != nil {
 			h.fail(t, "R-6.1: render "+f.Path, "%v", err)
 			continue
