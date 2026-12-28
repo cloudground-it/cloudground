@@ -168,7 +168,7 @@ func TestScheduledArgv(t *testing.T) {
 		}
 	}
 	for _, line := range phpfpm.RunSandbox(state.Site{Domain: spec.Domain, RootPath: spec.Root}) {
-		i := slices.Index(argv, line)
+		i := slices.Index(argv, host.TransientProp(line))
 		if i < 1 || argv[i-1] != "-p" {
 			t.Errorf("sandbox line %q missing", line)
 		}
@@ -220,7 +220,7 @@ func TestRun(t *testing.T) {
 		t.Error("--quiet hides the result line")
 	}
 	for _, line := range phpfpm.RunSandbox(state.Site{Domain: "shop.example.com", RootPath: "/srv/sites/shop.example.com"}) {
-		if !slices.Contains(c.Args, line) {
+		if !slices.Contains(c.Args, host.TransientProp(line)) {
 			t.Errorf("sandbox line %q missing", line)
 		}
 	}

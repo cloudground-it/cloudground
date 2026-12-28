@@ -186,6 +186,7 @@ staging merge. No way from a site to root or to another site was found.
 | Medium | A PostgreSQL restore whose input was cut short was committed as far as it had got, and reported as good. | The commit is the last thing sent, and its answer must come back. |
 | Low | A backup could read a database while another job was replacing it, and pass its restore test. | The two wait for each other. |
 | Low | A backup repository's password was shown to read-only accounts when it, or the user name before it, held an `@`. | The whole password is found, hidden and sealed. |
+| Low | A site's shell, wp-cli or build started just as systemd read its units again could make namespaces of its own: systemd writes that ban to a transient unit's file as an empty value. | The ban is given in a form that is read back as it was. |
 | Low | Codes of the WordPress two-factor sign-in posted at the same moment counted as one try. | Tries of one account go one at a time. |
 
 Hardening with no attack behind it:

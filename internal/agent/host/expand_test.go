@@ -43,3 +43,12 @@ func TestServiceArgsNeverExpandsTheCommand(t *testing.T) {
 		t.Errorf("argv: %q", a)
 	}
 }
+
+// systemd writes RestrictNamespaces=yes to a transient unit's file as an
+// empty value, which a daemon-reload reads back as no restriction at all.
+func TestServiceArgsKeepsTheNamespaceBanAcrossAReload(t *testing.T) {
+	a := ServiceArgs(Service{User: "cg-site-1", Props: []string{"NoNewPrivileges=yes", "RestrictNamespaces=yes"}, Argv: []string{"true"}})
+	if slices.Contains(a, "RestrictNamespaces=yes") || !slices.Contains(a, "RestrictNamespaces=uts") || !slices.Contains(a, "NoNewPrivileges=yes") {
+		t.Errorf("argv: %q", a)
+	}
+}

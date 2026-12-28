@@ -59,7 +59,7 @@ func ServiceArgs(s Service) []string {
 		a = append(a, "-p", p)
 	}
 	for _, p := range s.Props {
-		a = append(a, "-p", p)
+		a = append(a, "-p", TransientProp(p))
 	}
 	if s.MaxRuntime > 0 {
 		a = append(a, "-p", "RuntimeMaxSec="+strconv.FormatInt(int64(s.MaxRuntime/time.Second), 10))
@@ -75,6 +75,20 @@ func ServiceArgs(s Service) []string {
 		a = append(a, "--pipe")
 	}
 	return append(append(a, "--"), commandArgv(s.Argv, expandOff())...)
+}
+
+// TransientProp is p as a transient unit keeps it. systemd writes
+// "RestrictNamespaces=yes" in a transient unit's file as an empty value,
+// which means no restriction: a daemon-reload between the unit's creation
+// and its start (the agent asks for one at every change of a site) started
+// the run without it. "uts" is written as it is, and still bars every
+// namespace to a site's code: a UTS namespace, the host's name and nothing
+// else, takes a capability it does not have.
+func TransientProp(p string) string {
+	if p == "RestrictNamespaces=yes" {
+		return "RestrictNamespaces=uts"
+	}
+	return p
 }
 
 // SystemdCommand is the command ServiceArgs puts after "--" on this

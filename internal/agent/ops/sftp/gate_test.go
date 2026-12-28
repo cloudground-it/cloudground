@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/cloudground-it/cloudground/internal/agent/host"
 	"github.com/cloudground-it/cloudground/internal/phpfpm"
 	"github.com/cloudground-it/cloudground/internal/siteshell"
 	"github.com/cloudground-it/cloudground/internal/state"
@@ -148,7 +149,7 @@ func TestGateRunsACommandAsASandboxedService(t *testing.T) {
 	}
 	// The PHP master's sandbox, every line of it.
 	for _, line := range phpfpm.RunSandbox(state.Site{Domain: g.s.Domain, RootPath: g.s.RootPath}) {
-		if !prop(a, line) {
+		if !prop(a, host.TransientProp(line)) {
 			t.Errorf("argv lacks -p %q", line)
 		}
 	}

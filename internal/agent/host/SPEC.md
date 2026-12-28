@@ -556,6 +556,14 @@ Interface `Nginx`: `Test`, `Reload`, `BuildInfo`.
   working directory, `IgnoreSIGPIPE=no`, `TimeoutStopSec=5`, the
   properties, `RuntimeMaxSec`, `--setenv`, and the terminal (`TTYPath`,
   `StandardInput=tty-force`, …) or `--pipe`;
+- **a sandbox line as a transient unit keeps it** (`TransientProp`):
+  systemd writes `RestrictNamespaces=yes` to a transient unit's file as an
+  empty value, which it reads back as no restriction. A daemon-reload
+  between the unit's creation and its start (the agent asks for one at
+  every change of a site) started the run without it: 42 of 300 under
+  constant reloads, systemd 255. `RestrictNamespaces=uts` is read back as
+  written, and 0 of 300 got through. A UTS namespace takes a capability no
+  site's code has. The PHP masters' units are files, and keep `yes`;
 - **no expansion of the command** (R-10.5): systemd expands `$VAR` and
   `${VAR}` in ExecStart's arguments, so a wp-cli search-replace value or a
   cron job's line holding `$HOME` reached the command expanded. Where

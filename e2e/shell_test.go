@@ -164,6 +164,23 @@ func (h *harness) siteShell(t *testing.T) {
 	} {
 		h.assert(t, "R-4.5: "+c.name, !sh(shellKey, shellUser, c.cmd).OK(), "R-4.5: %q succeeded in the shell", c.cmd)
 	}
+	// systemd reads every unit again at a daemon-reload, which the agent asks
+	// for at each change of a site: an open session's unit must still say
+	// what it was started with. systemd writes RestrictNamespaces=yes in a
+	// transient unit's file as an empty value, which reads back as "no".
+	held := make(chan result, 1)
+	go func() { held <- sh(shellKey, shellUser, "sleep 5") }()
+	unit := ""
+	for i := 0; i < 40 && unit == ""; i++ {
+		time.Sleep(100 * time.Millisecond)
+		if f := strings.Fields(h.run("systemctl", "list-units", "--no-legend", "--plain", "--state=running", shellUser+"-*").Out); len(f) > 0 {
+			unit = f[0]
+		}
+	}
+	h.run("systemctl", "daemon-reload")
+	h.check(t, "R-4.5: an open session's unit still restricts namespaces after a daemon-reload",
+		h.run("systemctl", "show", "-p", "RestrictNamespaces", "--value", unit).Trim(), "uts")
+	<-held
 	sudo := sh(shellKey, shellUser, "sudo -n true")
 	h.assert(t, "R-4.5: sudo is refused by no-new-privileges", !sudo.OK() && strings.Contains(strings.ToLower(sudo.Out+sudo.Err), "no new privileges"),
 		"R-4.5: sudo -n true: %s", sudo)

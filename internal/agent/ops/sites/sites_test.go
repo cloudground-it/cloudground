@@ -121,7 +121,7 @@ func TestCreatePHPSiteStartsItsMasterInItsSlice(t *testing.T) {
 		// The site's user, slice and sandbox, through systemd: never
 		// runuser in the agent's own mount namespace.
 		for _, want := range append([]string{"--uid=cg-site-4", "--gid=cg-site-4", "--slice=cg-site-4.slice", "--pipe", "--wait"}, phpfpm.Sandbox(s)...) {
-			if !strings.Contains(line, want) {
+			if !strings.Contains(line, host.TransientProp(want)) {
 				t.Errorf("the configuration test lacks %q: %s", want, line)
 			}
 		}
