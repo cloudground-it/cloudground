@@ -467,6 +467,22 @@ func TestReplaceFreshAndLaterRollback(t *testing.T) {
 	}
 }
 
+// An empty rollback point is no rollback point: the import does not start.
+func TestReplaceRefusesAnEmptyRollbackPoint(t *testing.T) {
+	f := newFixture(t)
+	f.m.OnDump = func(string, []string, io.Writer) error { return nil }
+	dump := filepath.Join(t.TempDir(), "in.sql")
+	os.WriteFile(dump, []byte("-- the snapshot"), 0o600)
+	for _, mode := range []ImportMode{Over, Fresh} {
+		if _, err := f.o.Replace(context.Background(), "site_3", dump, mode); err == nil || !strings.Contains(err.Error(), "rollback point is empty") {
+			t.Fatalf("err = %v", err)
+		}
+	}
+	if st := f.m.Statements(); len(st) != 0 || f.m.Imported["site_3"] != "" {
+		t.Fatalf("the database was changed: %v, %q", st, f.m.Imported["site_3"])
+	}
+}
+
 // A site's primary database and account are made together, the account
 // granted all of the database (escaped), and both recorded; a refused
 // request runs no SQL.

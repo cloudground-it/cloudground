@@ -130,6 +130,12 @@ func (o *Ops) Replace(ctx context.Context, database, dump string, mode ImportMod
 		os.Remove(r.safety)
 		return nil, fmt.Errorf("create the database's rollback point: %w", err)
 	}
+	// Even a database without tables has a header in its dump. Rolling back
+	// to an empty file would leave nothing.
+	if fi, err := os.Stat(r.safety); err != nil || fi.Size() == 0 {
+		os.Remove(r.safety)
+		return nil, errors.Join(errors.New("the database's rollback point is empty: nothing was changed"), err)
+	}
 	if mode == Fresh {
 		if err := o.empty(ctx, database); err != nil {
 			return nil, r.Rollback(err)
