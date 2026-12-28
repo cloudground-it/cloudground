@@ -7,6 +7,7 @@
 // runs this file under node as it is.
 
 import { messagesFor } from './messages.ts'
+import { DESIGN_COPY, FIRST_COPY, stagingCompare, stagingCopies, stagingFile, stagingMerges } from './staging.ts'
 
 export interface DemoRequest {
   method: string
@@ -86,7 +87,8 @@ function sitesOf(now: number): DemoSite[] {
     base(2, 'blog.example.com', 'wordpress', 'balanced', { wp_two_factor: 'optional' }),
     base(3, 'docs.example.com', 'static', 'balanced'),
     base(4, 'app.example.com', 'laravel', 'maximum', { public_root: 'public' }),
-    base(5, 'staging.shop.example.com', 'woocommerce', 'commerce', { cache_enabled: false }, { staging_of: 1 }),
+    base(FIRST_COPY, 'staging.shop.example.com', 'woocommerce', 'commerce', { cache_enabled: false }, { staging_of: 1 }),
+    base(DESIGN_COPY, 'staging-autumn.shop.example.com', 'woocommerce', 'commerce', { cache_enabled: false }, { staging_of: 1, created_at: ago(now, 15 * DAY) }),
     base(6, 'api.example.com', 'node', 'balanced', {
       cache_enabled: false,
       app: { version: '22', start: 'node server.js', port: 3000, health_path: '/health', env: APP_ENV.node, secrets: ['DATABASE_URL', 'SESSION_SECRET'] }
@@ -120,6 +122,8 @@ function logText(source: string, domain: string, now: number): string {
   return Array.from({ length: 24 }, (_, i) =>
     `203.0.113.${10 + (i % 9)} - - [${t((24 - i) * 70)}] "GET ${paths[i % paths.length]} HTTP/2.0" ${i % 11 === 0 ? 404 : 200} ${1200 + i * 313} "-" "Mozilla/5.0" HIT`).join('\n')
 }
+
+const sampleFile = { content: '<?php\n// Sample file from the demo.\necho "Hello from CloudGround";\n', size: 62, binary: false, too_large: false, encoding: 'utf-8' }
 
 export function createDemo(opts: { now?: number } = {}) {
   const now = opts.now ?? Date.now()
@@ -453,9 +457,12 @@ export function createDemo(opts: { now?: number } = {}) {
         { name: 'access.log.2.gz', size: 1_902_443, modified: ago(now, 2 * DAY) }, { name: 'error.log', size: 20_611, modified: ago(now, 15 * MIN) }
       ].map(f => ({ ...f, name: `${siteOf(m[1]!)?.domain ?? 'site'}.${f.name}` }))
     })],
-    ['GET', /^\/api\/sites\/(\d+)\/staging\/credentials$/, () => ({ url: 'https://staging.shop.example.com', user: 'staging', password: 'demo-only-not-a-secret' })],
-    ['GET', /^\/api\/sites\/(\d+)\/staging\/diff$/, () => ({ added: ['wp-content/uploads/2026/10/banner.jpg'], removed: [], modified: ['wp-content/themes/shop/style.css', 'wp-content/themes/shop/functions.php'], scanned: 4821 })],
-    ['GET', /^\/api\/sites\/(\d+)\/staging\/tables$/, () => ({ tables: [{ name: 'wp_options', protected: true }, { name: 'wp_posts', protected: false }, { name: 'wp_postmeta', protected: false }, { name: 'wp_users', protected: true }] })],
+    ['GET', /^\/api\/sites\/1\/stagings$/, () => stagingCopies(now)],
+    ['GET', /^\/api\/sites\/\d+\/stagings$/, () => ({ max: 5, copies: [] })],
+    ['GET', /^\/api\/sites\/1\/stagings\/(5|8)\/credentials$/, (_r, m) => ({ url: `https://${siteOf(m[1]!)!.domain}/`, user: 'staging', password: 'demo-only-not-a-secret' })],
+    ['GET', /^\/api\/sites\/1\/stagings\/(5|8)\/compare$/, (_r, m) => stagingCompare(Number(m[1]), now)],
+    ['GET', /^\/api\/sites\/1\/stagings\/(5|8)\/merges$/, (_r, m) => stagingMerges(Number(m[1]), now)],
+    ['GET', /^\/api\/sites\/dns-check$/, r => ({ domain: r.query.get('domain') ?? '', status: 'here', addresses: [], server: ['203.0.113.10'] })],
     ['GET', /^\/api\/sites\/(\d+)\/ssh-keys$/, () => ({
       keys: [{ type: 'ssh-ed25519', fingerprint: 'SHA256:3b1xK0mJf9VQq0o8dYV3mS2yq1cX0Yw0uJQ4mBz5k2A', label: 'deploy@ci', access: 'sftp' }], port: 22, shell_user: ''
     })],
@@ -485,7 +492,10 @@ export function createDemo(opts: { now?: number } = {}) {
           { name: 'index.php', is_dir: false, size: 405, mode: '0644', mod_time: ago(now, 30 * DAY) }
         ]
     })],
-    ['GET', /^\/api\/sites\/(\d+)\/files\/read$/, () => ({ content: '<?php\n// Sample file from the demo.\necho "Hello from CloudGround";\n', size: 62, binary: false, too_large: false, encoding: 'utf-8' })]
+    ['GET', /^\/api\/sites\/(\d+)\/files\/read$/, (r, m) => {
+      const content = stagingFile(Number(m[1]), r.query.get('path') ?? '')
+      return content === null ? sampleFile : { content, size: content.length, binary: false, too_large: false, encoding: 'utf-8' }
+    }]
   ]
 
   function notFound(): DemoResponse {

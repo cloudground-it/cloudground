@@ -36,6 +36,13 @@ const (
 	maxGzip = 10 << 20
 )
 
+// Precompressed reports whether name is where the ready-made .gz of another
+// file goes: base is that file's name.
+func Precompressed(name string) (base string, ok bool) {
+	base, ok = strings.CutSuffix(name, ".gz")
+	return base, ok && compressible[strings.ToLower(path.Ext(base))]
+}
+
 // Precompress writes a .gz next to every compressible file under rel that
 // lacks a current one, in parallel, and returns how many it wrote. It is
 // for a tree provisioning just made; a deploy does the same as it hashes

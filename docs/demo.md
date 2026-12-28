@@ -37,7 +37,7 @@ languages, and not in `ui/i18n/locales`, so the real bundle does not carry them.
 - `XMLHttpRequest` (the uploads' way): answered with the same refusal, never opened.
 - `EventSource`: only `/api/events` opens, and it stays quiet. `WebSocket` throws; `sendBeacon` returns `false`.
 
-`api.ts` answers a GET from sample data (seven sites: WooCommerce, WordPress, static, Laravel, a staging copy, a Node.js and a Python one;
+`api.ts` answers a GET from sample data (eight sites: WooCommerce, WordPress, static, Laravel, two staging copies, a Node.js and a Python one;
 backups, usage, traffic, redirects, functions, git deploy, external database servers, an AI assistant,
 logs, services, users, the blocklist, …) and refuses every other method with **403** and the demo's words, except what
 concerns this browser only: signing in and out and the language (`PUT /api/account/profile`), which

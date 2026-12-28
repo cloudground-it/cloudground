@@ -163,9 +163,18 @@ func (s *Store) GetSiteByDomain(domain string) (Site, error) {
 	return s.oneSite("domain = ?", domain)
 }
 
-// StagingSiteFor reads the staging copy of a production site.
+// StagingSiteFor reads the staging copy of a production site that the
+// routes from when there was one act on: the one at staging.<domain>, else
+// the oldest.
 func (s *Store) StagingSiteFor(productionID int64) (Site, error) {
-	return s.oneSite("staging_of = ?", productionID)
+	return s.oneSite(`id = (SELECT c.id FROM sites c JOIN sites p ON p.id = c.staging_of WHERE c.staging_of = ?
+		ORDER BY c.domain <> 'staging.' || p.domain, c.id LIMIT 1)`, productionID)
+}
+
+// StagingSitesFor reads every staging copy of a production site, oldest
+// first.
+func (s *Store) StagingSitesFor(productionID int64) ([]Site, error) {
+	return s.manySites("SELECT "+siteCols+" FROM sites WHERE staging_of = ? ORDER BY id", productionID)
 }
 
 // ListSites reads every site, by domain.

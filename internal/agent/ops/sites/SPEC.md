@@ -288,7 +288,9 @@ gone.
    group, if it exists: `groupdel`. `userdel` keeps a user's own group while
    another member is left, and `www-data` is one in every site's group.
 8. Page cache, logs, the files the malware scan moved to quarantine
-   (`<Quarantine>/<site id>`, ops/malware SPEC §4), the tree.
+   (`<Quarantine>/<site id>`, ops/malware SPEC §4), the staging records (a
+   copy's baseline, or what production's merges replaced: ops/staging
+   SPEC §7), the tree.
 
 Every step runs; the errors are joined and returned
 ("site cleanup incomplete").

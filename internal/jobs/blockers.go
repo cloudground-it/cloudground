@@ -13,7 +13,8 @@ func BlocksPanelChange(kind string) bool {
 		return true
 	}
 	switch kind {
-	case "site.create", "site.delete", "migration.import", "staging.database-push",
+	case "site.create", "site.delete", "migration.import",
+		"staging.database-push", "staging.update", "staging.merge", "staging.undo",
 		"database.import", "database.export", "dbstudio.import", "dbstudio.export",
 		"database.create", "database.drop", "wp.update", "wp.update.scheduled", "apt.upgrade":
 		return true

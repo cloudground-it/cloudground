@@ -1,0 +1,35 @@
+{
+  "params": {
+    "full": {
+      "production": "@state.Site",
+      "merge": 7,
+      "release_id": "ReleaseID",
+      "checked": true
+    },
+    "zero": {
+      "production": "@state.Site",
+      "merge": 0
+    }
+  },
+  "result": {
+    "full": {
+      "release": {
+        "release_id": "ReleaseID",
+        "path": "Path",
+        "checksum": "Checksum",
+        "managed": [
+          {
+            "path": "Path",
+            "sha256": "SHA256"
+          }
+        ]
+      },
+      "files": 7,
+      "media": 7
+    },
+    "zero": {
+      "files": 0,
+      "media": 0
+    }
+  }
+}

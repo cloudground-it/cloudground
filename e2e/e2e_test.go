@@ -66,6 +66,7 @@ var sections = []section{
 	{name: "wordpress cron", run: (*harness).wordpressCron, fixtures: []string{fxFeatureSite}, lane: "feature"},
 	{name: "wordpress vulnerabilities", run: (*harness).wordpressVulnerabilities, fixtures: []string{fxFeatureSite}, lane: "feature"},
 	{name: "wordpress safe push", run: (*harness).wordpressSafePush, fixtures: []string{fxFeatureSite, fxFeatureStaging}},
+	{name: "wordpress staging merge", run: (*harness).wordpressStagingMerge, fixtures: []string{fxFeatureSite}},
 	{name: "wordpress releases", run: (*harness).wordpressReleases, fixtures: []string{fxFeatureSite}, lane: "feature"},
 	{name: "wordpress backups", run: (*harness).wordpressBackups, fixtures: []string{fxFeatureSite, fxFeatureStaging}},
 	{name: "wordpress updates", run: (*harness).wpUpdates, fixtures: []string{fxFeatureSite}},

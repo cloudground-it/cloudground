@@ -65,6 +65,11 @@ func (o *Ops) Teardown(ctx context.Context, s state.Site) error {
 			keep(fmt.Errorf("remove the site's quarantined files: %w", err))
 		}
 	}
+	if o.Paths.Staging != "" {
+		if err := os.RemoveAll(filepath.Join(o.Paths.Staging, strconv.FormatInt(s.ID, 10))); err != nil {
+			keep(fmt.Errorf("remove the site's staging records: %w", err))
+		}
+	}
 	if err := os.RemoveAll(s.RootPath); err != nil {
 		keep(fmt.Errorf("remove the site files: %w", err))
 	}

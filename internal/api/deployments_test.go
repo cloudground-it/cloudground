@@ -308,10 +308,20 @@ type fakeProber struct {
 	compare, verify guard.Report
 	compares        int
 	verifies        int
+	// onVerify, when set and not nil, answers a verification by what it is
+	// held to.
+	onVerify func(before []guard.Sample) *guard.Report
+	// onCompare, when set, runs during a comparison: its error ends it.
+	onCompare func(context.Context) error
 }
 
-func (f *fakeProber) Compare(context.Context, guard.Endpoint, guard.Endpoint, []string, guard.Thresholds) (guard.Report, error) {
+func (f *fakeProber) Compare(ctx context.Context, _, _ guard.Endpoint, _ []string, _ guard.Thresholds) (guard.Report, error) {
 	f.compares++
+	if f.onCompare != nil {
+		if err := f.onCompare(ctx); err != nil {
+			return guard.Report{}, err
+		}
+	}
 	return f.compare, nil
 }
 
@@ -319,6 +329,11 @@ func (f *fakeProber) Verify(_ context.Context, _ guard.Endpoint, baseline []guar
 	f.verifies++
 	if len(baseline) == 0 {
 		return guard.Report{}, errors.New("no baseline")
+	}
+	if f.onVerify != nil {
+		if r := f.onVerify(baseline); r != nil {
+			return *r, nil
+		}
 	}
 	return f.verify, nil
 }

@@ -8,7 +8,7 @@ const { t, locale } = useI18n()
 const api = useApi()
 const { canManage } = useAuth()
 const { run } = useAction()
-const { site, staging, refresh } = useCurrentSite()
+const { site, copies } = useCurrentSite()
 
 const { data: cert } = useLive(() => api.get<CertificateStatus>(`/api/sites/${site.value.id}/certificate`), { on: { types: ['cert.changed'], sites: () => site.value.id } })
 const { data: backups } = useLive(() => api.get<Backup[]>(`/api/sites/${site.value.id}/backups`), { on: { types: ['backup.'], sites: () => site.value.id }, fallbackMs: 30000 })
@@ -72,8 +72,8 @@ const actions = computed<Action[]>(() => {
     { key: 'backup', icon: 'i-cg-backup', label: t('cg.site.actions.backup'), disabled: off, onClick: () => void run(() => api.post(`/api/sites/${s.id}/backups`), t('backup.started')) }
   ]
   if (s.staging_of) out.push({ key: 'prod', icon: 'i-cg-arrow-left', label: t('cg.site.actions.openProduction'), to: `/sites/${s.staging_of}` })
-  else if (staging.value) out.push({ key: 'push', icon: 'i-cg-upload', label: t('cg.site.actions.pushStaging'), to: `/sites/${s.id}/staging` })
-  else out.push({ key: 'staging', icon: 'i-cg-staging', label: t('cg.site.actions.createStaging'), disabled: off, onClick: () => void run(() => api.post(`/api/sites/${s.id}/staging`), t('staging.cloneStarted')).then(refresh) })
+  else if (copies.value.length) out.push({ key: 'push', icon: 'i-cg-git-merge', label: t('cg.site.actions.pushStaging'), to: `/sites/${s.id}/staging` })
+  else out.push({ key: 'staging', icon: 'i-cg-staging', label: t('cg.site.actions.createStaging'), disabled: off, to: `/sites/${s.id}/staging` })
   out.push({ key: 'warm', icon: 'i-cg-warm', label: t('cg.site.actions.warm'), disabled: off || !s.config.cache_enabled, onClick: () => void run(() => api.post(`/api/sites/${s.id}/warm`), t('wp.warming')) })
   return out
 })

@@ -18,10 +18,11 @@ import (
 // The diff's bounds (SPEC §3): enough for any theme or plugin change, and a
 // pathological tree cannot keep root hashing for minutes.
 const (
-	maxWalked = 50000
 	maxListed = 1000
 	maxHashed = 8 << 20
 )
+
+var maxWalked = 50000 // smaller in a test
 
 // tree is one side of the diff: a site's root and its live release.
 type tree struct {

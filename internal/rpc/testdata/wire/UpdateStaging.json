@@ -1,0 +1,26 @@
+{
+  "params": {
+    "full": {
+      "production": "@state.Site",
+      "staging": "@state.Site",
+      "mode": "Mode",
+      "database": true
+    },
+    "zero": {
+      "production": "@state.Site",
+      "staging": "@state.Site",
+      "mode": "",
+      "database": false
+    }
+  },
+  "result": {
+    "full": {
+      "files": 7,
+      "tables": 7
+    },
+    "zero": {
+      "files": 0,
+      "tables": 0
+    }
+  }
+}

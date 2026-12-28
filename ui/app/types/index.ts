@@ -359,6 +359,103 @@ export interface StagingDiff {
   truncated?: boolean
 }
 
+/** One staging copy of a site. */
+export interface StagingCopy {
+  /** The copy's own site. */
+  id: number
+  name: string
+  domain: string
+  status: Site['status']
+  created_at: string
+  /** When it last matched production: the clone, or an update. */
+  synced_at: string
+  /** -1 when not measured yet. */
+  disk_bytes: number
+  /** What the last comparison counted; absent before the first. */
+  changes?: { at: string, copy: number, production: number, both: number }
+  /** What a task is doing to it now. */
+  busy?: 'cloning' | 'updating' | 'merging'
+}
+
+export interface StagingCopies {
+  copies: StagingCopy[]
+  max: number
+}
+
+export type StagingChange = 'added' | 'modified' | 'removed'
+/** Where something changed since the copy last matched production. */
+export type StagingSide = 'copy' | 'production' | 'both'
+
+export interface StagingFile {
+  path: string
+  /** What happened to it in the copy, and in production. */
+  copy?: StagingChange
+  production?: StagingChange
+}
+
+/** One thing to merge: WordPress itself, a plugin, a theme, a folder. */
+export interface StagingItem {
+  id: string
+  group: 'core' | 'plugins' | 'themes' | 'media' | 'files'
+  name: string
+  side: StagingSide
+  copy?: StagingChange
+  production?: StagingChange
+  versions?: { base?: string, copy?: string, production?: string }
+  files: StagingFile[]
+  /** More than `files` when the list was cut. */
+  files_total: number
+  bytes?: number
+  /** Merged as a whole (WordPress, a plugin), never file by file. */
+  whole: boolean
+  /** Names these exact changes: a merge is refused when they changed since. */
+  digest: string
+}
+
+export interface StagingTable {
+  name: string
+  group: 'content' | 'settings' | 'other'
+  side?: StagingSide
+  rows_copy: number
+  rows_production: number
+  /** Live data (accounts, orders): never merged. */
+  protected: boolean
+}
+
+export interface StagingCompare {
+  at: string
+  /** Absent for a copy made before baselines were kept. */
+  baseline_at?: string
+  /** The same for the database, which an update can leave as it was. */
+  tables_at?: string
+  items: StagingItem[]
+  tables: StagingTable[]
+  truncated?: boolean
+}
+
+export type StagingStage = 'measure' | 'save' | 'files' | 'media' | 'database' | 'verify'
+
+export interface StagingMerge {
+  id: number
+  copy_id: number
+  copy_name: string
+  created_at: string
+  actor: string
+  status: 'running' | 'done' | 'blocked' | 'failed' | 'undoing' | 'undone'
+  /** The steps this merge has, and the one it is at. */
+  stages: StagingStage[]
+  stage?: StagingStage
+  items: string[]
+  tables: string[]
+  media: number
+  guard?: GuardReport
+  error?: string
+  /** False when a failed merge left production half merged: undoing it is the way out. */
+  restored: boolean
+  /** Whether it can still be undone, and why not. */
+  undo: 'yes' | 'newer' | 'expired' | 'no'
+}
+
 export interface QueryResult {
   columns: string[] | null
   rows: string[][] | null

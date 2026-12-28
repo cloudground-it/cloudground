@@ -140,9 +140,11 @@ type sitePayload struct {
 	SiteID int64 `json:"site_id"`
 }
 
-// stagingPayload names the staging copy a staging job builds.
+// stagingPayload names the staging copy a staging job is about. Domain is
+// the address of the one a reclone makes in its place.
 type stagingPayload struct {
-	StagingID int64 `json:"staging_id,omitempty"`
+	StagingID int64  `json:"staging_id,omitempty"`
+	Domain    string `json:"domain,omitempty"`
 }
 
 // startJobQueue creates the queue, registers the kinds and settles what a
@@ -290,10 +292,20 @@ func (s *Server) registerJobKinds() {
 	// Recreate changes nothing before its start; once started, a new copy
 	// left provisioning goes to error.
 	q.Register(jobs.Kind{Name: "staging.recreate", Interrupted: func(j state.Job) {
-		if stg, err := s.stagingSvc().Of(state.Site{ID: j.SiteID}); err == nil {
-			s.markIfStatus(stg.ID, state.SiteProvisioning)
+		var p stagingPayload
+		_ = json.Unmarshal([]byte(j.Payload), &p)
+		copies, err := s.Store.StagingSitesFor(j.SiteID)
+		s.logIfErr(err, "StagingSitesFor")
+		for _, c := range copies {
+			if c.Domain == p.Domain {
+				s.markIfStatus(c.ID, state.SiteProvisioning)
+			}
 		}
 	}})
+	// An update of a copy is not run again: what it brought in stands, and
+	// a new comparison says what is missing.
+	q.Register(jobs.Kind{Name: "staging.update"})
+	s.registerMergeKinds(q)
 
 	// Resumable kinds.
 	s.registerApplyKinds(q)
@@ -351,6 +363,7 @@ func (s *Server) registerJobKinds() {
 		"cloudflare.ranges":     s.runCloudflareRanges,
 		"traffic.collect":       s.runTrafficCollect,
 		"functions.sweep":       s.runFunctionsSweep,
+		"staging.sweep":         s.runStagingSweep,
 	} {
 		q.Register(jobs.Kind{Name: name, Quiet: true, Run: run, Rerun: true})
 	}
@@ -359,7 +372,6 @@ func (s *Server) registerJobKinds() {
 // deletePayload is what a site.delete needs to be undone before its start.
 type deletePayload struct {
 	PreviousStatus state.SiteStatus `json:"previous_status"`
-	StagingID      int64            `json:"staging_id,omitempty"`
 }
 
 // schedules is the panel's recurring work (internal/jobs/SPEC.md §9).
@@ -388,6 +400,7 @@ func (s *Server) schedules() []jobs.Schedule {
 		every("drift.scan", 5*time.Minute, jobs.InTick, jobs.RenderLock),
 		every("alerts.notify", 5*time.Minute, jobs.AfterTick),
 		every("jobs.prune", 6*time.Hour, jobs.NotInTick),
+		every("staging.sweep", 6*time.Hour, jobs.NotInTick),
 		every("backup.prune", 24*time.Hour, jobs.NotInTick),
 		every("cloudflare.ranges", 24*time.Hour, jobs.NotInTick),
 	}
@@ -399,6 +412,8 @@ func (s *Server) schedules() []jobs.Schedule {
 func (s *Server) afterJobRecovery() {
 	// Deployments a restart cut short are settled from what the sites serve.
 	s.queueDeployReconciles()
+	// So are the merges whose job is gone.
+	s.settleLeftMerges()
 	// v0.8.x site functions become standalone ones (SPEC.md §17.8).
 	s.queueFunctionsMigration()
 	pending, err := s.Store.UnverifiedBackups()

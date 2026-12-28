@@ -94,7 +94,13 @@ func (o *Ops) Create(ctx context.Context, p rpc.StagingParams) (rpc.CreateSiteRe
 	if err := o.cloneFiles(prod, stg); err != nil {
 		return res, err
 	}
+	var tables map[string]string // production's, from before the dump
 	if localDB(prod) {
+		if o.Records != "" {
+			if tables, err = o.checksums(ctx, prod); err != nil {
+				o.log().Warn("the tables of a new staging copy will not say which side changed", "site", stg.Domain, "err", err)
+			}
+		}
 		if err := o.cloneDatabase(ctx, prod, stg); err != nil {
 			return res, err
 		}
@@ -120,6 +126,13 @@ func (o *Ops) Create(ctx context.Context, p rpc.StagingParams) (rpc.CreateSiteRe
 		return res, fmt.Errorf("verify the staging site: %w", err)
 	}
 	done = true
+	if o.Records != "" {
+		// The copy is made either way: without the record, a merge asks
+		// about every difference.
+		if err := o.record(ctx, prod, stg, tables); err != nil {
+			o.log().Warn("what a new staging copy matched could not be recorded", "site", stg.Domain, "err", err)
+		}
+	}
 	return res, nil
 }
 
@@ -273,13 +286,5 @@ func (o *Ops) configureWordPress(ctx context.Context, prod, stg state.Site, p rp
 	if err := o.wp(ctx, stg, "", "config", "shuffle-salts"); err != nil {
 		return fmt.Errorf("staging salts: %w", err)
 	}
-	// Every name of production's, its aliases too: WordPress may call
-	// itself www.<domain>, and links may use any of them.
-	if err := o.rewriteURLs(ctx, stg, hosts(prod, stg.Domain), stg.Domain, "--all-tables", "--precise"); err != nil {
-		return fmt.Errorf("staging address: %w", err)
-	}
-	if err := o.wp(ctx, stg, "", "option", "update", "blog_public", "0"); err != nil {
-		return fmt.Errorf("staging noindex: %w", err)
-	}
-	return nil
+	return o.address(ctx, prod, stg)
 }

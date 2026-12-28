@@ -118,6 +118,7 @@ func TestCustomCertificateWaitsForTheSiteLock(t *testing.T) {
 // site that is gone, instead of recreating part of it.
 func TestSiteHandlersRefuseADeletedSite(t *testing.T) {
 	a, _ := testAgent(t)
+	a.Paths.Staging = t.TempDir()
 	site := staticSite(a)
 	if _, err := rpcCall(a, agentrpc.CreateSite, rpc.CreateSiteParams{Site: site}); err != nil {
 		t.Fatal(err)
@@ -164,6 +165,22 @@ func TestSiteHandlersRefuseADeletedSite(t *testing.T) {
 		},
 		"SyncStagingDatabase": func() error {
 			_, err := rpcCall(a, agentrpc.SyncStagingDB, rpc.SyncStagingDBParams{Production: dbSite, Staging: dbStg, Tables: []string{"wp_options"}})
+			return err
+		},
+		"PrepareStagingMerge": func() error {
+			_, err := rpcCall(a, agentrpc.PrepareMerge, rpc.StagingMergeParams{Production: dbSite, Staging: dbStg, Merge: 1, Tables: []string{"wp_options"}})
+			return err
+		},
+		"ApplyStagingMerge": func() error {
+			_, err := rpcCall(a, agentrpc.ApplyMerge, rpc.StagingMergeParams{Production: site, Staging: stg, Merge: 1, Part: "media"})
+			return err
+		},
+		"UndoStagingMerge": func() error {
+			_, err := rpcCall(a, agentrpc.UndoMerge, rpc.StagingUndoParams{Production: site, Merge: 1})
+			return err
+		},
+		"UpdateStaging": func() error {
+			_, err := rpcCall(a, agentrpc.UpdateStaging, rpc.StagingUpdateParams{Production: site, Staging: stg, Mode: "fresh"})
 			return err
 		},
 		"RestoreSnapshot": func() error {

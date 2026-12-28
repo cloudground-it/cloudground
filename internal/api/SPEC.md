@@ -171,6 +171,7 @@ the resource.
 | `loadBackup` | a backup, and its site | 400 `invalid id` | 404 `backup not found` | 500 `could not read the backup` |
 | `loadDeployment` | a release, and its site | 400 `invalid id` | 404 `deployment not found` | 500 `could not read the deployment` |
 | `loadCron` | a cron job, and its site | 400 `invalid id` | 404 `cron job not found` | 500 `could not read the cron job` |
+| `loadCopy` | a site, and with `{copy}` a staging copy of it | 400 `invalid id` | 404 `staging copy not found`, another site's copy too | 500 `could not read the staging copy` |
 
 "Out of reach": an `operator` may reach a site it is assigned, or the staging
 copy of one (`Store.UserCanAccessSite`). Other roles reach every site. A
@@ -1052,9 +1053,11 @@ payload) and a `site.delete` job is queued with the dedup key
 answers its task. **202** `{"task": <task>}`, audited `site.delete`. A queue
 that refuses the job (503) gives the site its previous status back.
 
-Deleting a production site also deletes its staging copy: the job holds both
-sites' locks, removes the staging copy first (one gone meanwhile is not an
-error), then production. Each removal is `DeleteSite` on the agent, then the
+Deleting a production site also deletes its staging copies: the job holds
+every site's lock, removes the copies first (as they are when it starts: one
+gone meanwhile is not an error), then production. Before a copy goes, the
+agent drops what it keeps to undo the merges made from it (§3.7.4): nobody
+could ask for it any more. Each removal is `DeleteSite` on the agent, then the
 site's managed-file records, then the record (its secrets, certificate state
 and alert dismissals go in the same transaction; deployments, backups, cron
 jobs and assignments cascade). An agent failure puts that site in `error`
@@ -1187,10 +1190,19 @@ job one of them queued before the upgrade still runs its payload (§3.5).
 
 ### 3.7 Staging (`stagingService`, `staging.go`)
 
-A production site has at most one staging copy, `staging.<domain>`: a site
-record whose `staging_of` is production's ID. A staging site cannot be
-staged. Every staging entry point finds the copy through the service,
-including Safe Push (`deployments.go`, `/safe-push`).
+A production site has up to five staging copies (#259; `maxStagingCopies`:
+each is a whole site on the same disk): site records whose `staging_of` is
+production's ID. A staging site cannot be staged. A copy also has a name and
+the moment it last matched production (`staging_copies`, state SPEC), and is
+at `staging.<domain>` or `staging-<label>.<domain>`.
+
+The routes under `/stagings` (§3.7.2 to §3.7.4) name the copy they are about.
+The ones under `/staging`, with Safe Push (`deployments.go`, `/safe-push`), are
+from when a site had one: they stay as they were (API stable in 1.x) and act
+on **the first copy**, `staging.<domain>`, or the oldest when there is none
+there.
+
+#### 3.7.1 The first copy's routes
 
 **Only the primary database is staged** (Fase 9b): the copy gets a primary
 database and user of its own (`site_<staging id>`, recorded as its rows,
@@ -1200,14 +1212,100 @@ databases are neither cloned nor pushed: they are not what its application
 (wp-config.php) is configured with, and a copy of a database nothing in the
 copy uses would only double the data. They stay production's alone.
 
-- `Of(prod)`: the staging copy, or `state.ErrNotFound`.
-- `Create(prod)` — `POST /api/sites/{id}/staging` (manage): prod is a staging site → 400 `cannot stage a staging site`; prod is being deleted → 409 `this site is being deleted`; a copy exists → 409 `staging already exists for this site`; the root is resolved from Capabilities **before anything is written** (an agent that cannot say answers as an agent error and no record is made). The record is production's with a new ID, the staging domain, no aliases, `provisioning`, `staging_of`, HSTS off, SFTP and the shell off (the clone makes the copy's user without either and copies no SSH key: inherited switches said on while sshd refused the login), its own system user, database name and user and root, and the bcrypt hash of a fresh staging password (the password is the secret `site.<id>.staging_password`). Audited `staging.create` (production, staging domain); job `staging.create` under both sites' locks, payload `{staging_id}`: **202** `{"staging": <public view>, "task"}`. The staging name another site holds as its domain or an alias → 409 (as a create's, §3.2); a failure after the insert removes the record and its secrets. A queue that refuses the job removes the record and its secrets (503).
+- `Of(prod)`: the first copy, or `state.ErrNotFound`.
+- `Create(prod, {name, label})` — `POST /api/sites/{id}/staging` (manage), with neither: prod is a staging site → 400 `cannot stage a staging site`; prod is being deleted → 409 `this site is being deleted`; a copy at the same address → 409 `this site already has a staging copy at <address>`; five copies → 409 `a site can have 5 staging copies; delete one first`; the root is resolved from Capabilities **before anything is written** (an agent that cannot say answers as an agent error and no record is made). The record is production's with a new ID, the staging domain, no aliases, `provisioning`, `staging_of`, HSTS off, SFTP and the shell off (the clone makes the copy's user without either and copies no SSH key: inherited switches said on while sshd refused the login), its own system user, database name and user and root, and the bcrypt hash of a fresh staging password (the password is the secret `site.<id>.staging_password`). Audited `staging.create` (production, staging domain); job `staging.create` under both sites' locks, payload `{staging_id}`: **202** `{"staging": <public view>, "task"}`. The staging name another site holds as its domain or an alias → 409 (as a create's, §3.2); a failure after the insert removes the record and its secrets. A queue that refuses the job removes the record and its secrets (503).
 - The clone: `CreateStaging` (production, staging, the new database password and connector token); a failure as in R-3.13 (§3.2); success: `MarkApplied`, the files recorded, with an ACME e-mail set the Let's Encrypt certificate of `staging.<domain>` requested as for a new site (a failure is the log line `Certificate pending (DNS may not point here yet): …`, not the job's; the copy used to stay on the default certificate), `active`, the crontab (a failure is a warning), `<staging domain> ready`. Canceled before it ran: the staging record goes; interrupted: a copy still `provisioning` goes to `error`.
-- `Recreate(prod)` — `POST /staging/recreate` (manage): no copy → 404 `this site has no staging copy to recreate`; the root resolved first (an agent error leaves the old copy untouched). Audited `staging.recreate`; job `staging.recreate` under both locks: the old copy read again (deleted meanwhile → the job fails), `DeleteSite`, its managed files and record go, a checkpoint (a cancel there leaves no copy), then a new record and the clone as for Create. **202** `{task}`.
-- `Credentials(prod)` — `GET /staging/credentials` (manage): no copy → 404 `this site has no staging copy`; a secret-store failure → 500 `secret store: …`; audited `staging.credentials`; 200 `{"url": "https://<staging>/", "user": "staging", "password": …}`.
-- `Diff(prod)` — `GET /staging/diff` (manage): no copy → 404 `this site has no staging copy`; the copy still `provisioning`, or a `staging.create`/`staging.recreate` job of production queued or running → 409 `the staging copy is still being cloned` without asking the agent (mid-clone the tree is partial and the diff listed most of production as removed; the UI says the clone is running); 200 with the agent's `StagingDiff` answer.
+- `Recreate(prod)` — `POST /staging/recreate` (manage): no copy → 404 `this site has no staging copy to recreate`; the root resolved first (an agent error leaves the old copy untouched). Audited `staging.recreate`; job `staging.recreate` under both locks: the old copy read again (deleted meanwhile → the job fails), `DeleteSite`, its managed files and record go, a checkpoint (a cancel there leaves no copy), then a new record at the same address, with the same name, and the clone as for Create. **202** `{task}`.
+- `Credentials(copy)` — `GET /staging/credentials` (manage): no copy → 404 `this site has no staging copy`; a secret-store failure → 500 `secret store: …`; audited `staging.credentials`; 200 `{"url": "https://<staging>/", "user": "staging", "password": …}`.
+- `Diff(prod)` — `GET /staging/diff` (manage): no copy → 404 `this site has no staging copy`; the copy still `provisioning`, or a `staging.create`/`staging.recreate` job of production queued or running → 409 `the staging copy is still being cloned` (of this copy: another one being made does not stop it) without asking the agent (mid-clone the tree is partial and the diff listed most of production as removed; the UI says the clone is running); 200 with the agent's `StagingDiff` answer.
 - `Tables(prod)` — `GET /staging/tables` (signed in), and the check before a database push: no copy (or any store error) → 412 `create a staging site first`; the agent's `StagingTables`, which applies its push policy; 200 `{"tables": [...], "staging": <domain>}` (`[]` when empty).
 - `PushDatabase(prod, {tables, confirm})` — `POST /staging/database` (manage), the selected tables of staging's database over production's, in this order of checks: no copy (or any store error) → 412 `create a staging site first`; a malformed body or `confirm` other than production's domain → 400 `type the production domain to confirm database promotion`; no table or more than 50 → 400 `select between 1 and 50 tables`; the agent's `StagingTables` (its error per §1.7), then each table in the order asked: one staging lacks → 400 `staging has no table <name>`, one the policy protects → 400 `selection contains protected live data table <name> (<reason>)` — all before any snapshot (the agent checks again under its locks); the backup settings unreadable → 500, no repository or password → 412 `configure backup_repository and backup_password in settings first`. Audited `staging.database-push` (production, the tables joined by commas); job `staging.database-push` under both sites' locks and the repository's: staging read again (`the staging copy: …` when gone), a verified safety snapshot of production (`pre-database-push`, §5; its failure stops the job before production changes), a checkpoint, `SyncStagingDB` (production, staging, tables), the production page cache purged (a failure ignored), `Selected database tables promoted; safety snapshot <id> retained`. **202** `{task}`; a refused enqueue answers 503 while the panel drains and 500 otherwise (`respondJobErr`).
+
+#### 3.7.2 The copies (`staging_copies.go`)
+
+- `GET /stagings` (signed in): `{"copies": [...], "max": 5}`, the oldest first, each `{id, name, domain, status, created_at, synced_at, disk_bytes, changes, busy}`. `disk_bytes` is the last measurement of the hour, -1 without one. `changes` (`at`, `copy`, `production`, `both`) is what the last comparison counted, absent until there is one and after anything that makes it old. `busy` is what a queued or running job does to the copy: `cloning` (also while `provisioning`), `updating` or `merging` (a merge, an undo, a Safe Push).
+- `POST /stagings` (manage) `{name, label}`: §3.7.1's Create. `label` empty, or 1 to 30 lowercase letters, digits and inner hyphens (400 otherwise); `name` at most 60 characters on one line, `Staging` when empty. **202** `{"staging", "task"}`.
+- `PATCH /stagings/{copy}` (manage) `{name}`: the name alone; the address stays. Audited `staging.rename`.
+- `DELETE /stagings/{copy}` (manage): §3.3's delete, of a copy. An operator can: recreating one deleted it already.
+- `GET /stagings/{copy}/credentials` (manage): as §3.7.1.
+- `GET /stagings/{copy}/compare` (manage): the agent's `CompareStaging` (ops/staging SPEC §8) as it is; 409 while the copy is busy or not active. The counts by side are kept for the list, unless a job began meanwhile.
+- `POST /stagings/{copy}/update` (manage) `{mode, database, confirm}`: `keep` or `fresh` (400 otherwise), `fresh` with the copy's domain in `confirm`, because its changes are lost. Job `staging.update` under both sites' locks: the agent's `UpdateStaging`, then `synced_at` is now and the copy's page cache is purged. Not run again after a restart: what it brought in stands, and the next comparison says what is missing.
+
+One thing at a time: `compare`, `update`, `merge` and `undo` answer 409 while a
+job is at work on the copy or waits to be. Queued behind it they would act on
+something nobody looked at.
+
+#### 3.7.3 Merge (`staging_merge.go`)
+
+`POST /stagings/{copy}/merge` (manage) `{items: [{id, name, digest, leave}], tables, confirm, paths}`:
+what a comparison listed, by its digest. Refused with 400: nothing chosen, an
+item without id or digest, more than the agent takes (`StagingMergeParams.Validate`),
+tables without production's domain in `confirm`, probe paths Guard does not take.
+A record (`staging_merges`) keeps the plan, how far it is and how it ended;
+the job `staging.merge` runs from it, under both sites' locks. **202** `{"task", "merge"}`.
+
+Its steps, of which `stages` lists those it needs, are recorded in `stage` as
+each begins:
+
+| Step | What | A failure or a cancel |
+| --- | --- | --- |
+| `measure` | Safe Push's comparison (§4.4) of the whole copy with production. Any verdict but `pass` stops the merge: `blocked`, with the report | production untouched: `failed` |
+| `save` | a new release number when there is code, recorded `building`; the agent's `PrepareStagingMerge` | the release `failed`, what was prepared dropped: `failed` |
+| `files` | the live release recorded as the way back, `PromoteRelease`, `verifying` | put back |
+| `media` | `ApplyStagingMerge`, part `media` | put back |
+| `database` | the same, part `database` | put back |
+| `verify` | the page cache purged, Safe Push's verification (new errors or a changed status only) | put back |
+
+Then the release is `promoted`, `SettleStagingMerge` `merged`, the merge `done`. A
+failure of that last call is a line in the log: production is right, and only
+the next comparison is less precise. A merge of the database asks for no backup
+repository: the agent keeps, and tests, what it replaces.
+
+**Put back**: the release from before is live again (as §4.4's rollback: this one
+is `rolled_back` and regressed), then `UndoStagingMerge` with `checked` and no
+release, then `SettleStagingMerge` `undone`. The merge is `failed`, with the reason
+(`error`, in the reader's language when it has a key) and `restored`. It is tried again
+after 3, 10 and 30 seconds (an agent that went down with the step is back by then), and
+even when the record cannot be written. When production cannot be put back `restored`
+is false, what was replaced is kept, the reconcile looks at which release is live, and
+the merge can be undone: that is the way out.
+
+**A restart** resumes at the recorded step: `measure` and `save` start over (with a
+new release number), the others are repeated, which the agent allows; a merge that
+was being put back goes on with that (its `error` is already there). A release the
+merge is at work on is left alone by `deploy.reconcile` (§4.6). A job that will
+not run again (canceled in the queue, or three times interrupted) settles the
+merge without the agent: `failed`, and not `restored` when it had got past
+`save`. A merge or an undo at work that no job is at work on (its record could not be
+written as the job ended) is settled the same way, at start and by `staging.sweep`.
+
+**Forced**: `POST …/merges/{merge}/force` (manage) asks for a `blocked` merge again (409
+for any other), as a new merge with the same plan that goes on whatever the
+verdict. It is verified all the same, but a page that now answers with the status
+it had on the copy is held to the copy's measurement: held to production's, every
+merge that changes a page's status would be put back.
+
+`GET /stagings/{copy}/merges` (signed in): the newest 20: `id`, `copy_name`, `actor`,
+`created_at`, `ended_at`, `status` (`running`, `done`, `blocked`, `failed`, `undoing`, `undone`),
+`stages`, `stage`, `items` (their names), `tables`, `media`, `guard`, `error`, `restored`, `undo`.
+
+#### 3.7.4 Undo
+
+`POST …/merges/{merge}/undo` (manage). `undo` says whether it can be: `yes`; `newer`, a later
+merge went into production; `expired`, what it replaced is gone; `no`, it is not in
+production. 409 but for `yes`. Job `staging.undo`: the merge's own release settled from
+what production serves, if the merge ended without knowing; the agent's
+`UndoStagingMerge` with a new release number when the merge had code; that release
+promoted; `SettleStagingMerge` `undone`. The undo's release is recorded apart from the
+merge's (`undo_deployment_id`): taken for each other, an undo would make the merge's
+code live. The agent refuses when production changed since what was merged, however
+many undos failed before: the merge is `done` as before, with that as its `error`. A
+restart resumes at the promotion when the undo's release was built, and only writes the
+end when all was back; undoing twice finishes what the first began.
+
+What a merge replaced is kept until the next merge into the same production site,
+the copy's end, or 14 days (`staging.sweep`, every six hours): it is a second copy
+of files and tables on the same disk.
 
 ### 3.8 Problems
 
@@ -1634,6 +1732,7 @@ wrappers' unchanged answers), `sites_review_test.go` (the review of 63e9447: the
 generation, unique names, legacy payloads, the deprecated TTL, refused work
 undone, the PHP budget), `sites_race_test.go`, `sites_rollback_test.go`,
 `capabilities_review_test.go` (staging resolves the root first),
+`staging_copies_test.go` and `staging_merge_test.go` (§3.7.2 to §3.7.4: several copies and the first copy's routes among them, a merge in and out, blocked and forced, put back and not, resumed at each step, canceled, swept),
 `site_devmode_test.go` (§3.15: the lengths, the render before the store, the sweep, the purge and the re-warm at the end), `dns_check_test.go` (§3.14's verdicts, refusals, roles and limit, and aliases given at creation), `site_create_db_test.go` (the chosen database, the toggle, the field
 `site_maintenance_test.go` (§3.16: the checks, the key, the render before the store, the cache at the end), `dns_check_test.go` (§3.14's verdicts, refusals, roles and limit, and aliases given at creation), `site_create_db_test.go` (the chosen database, the toggle, the field
 `site_wpcleanup_test.go` (§3.17: the settings and their refusals, the dry run, the snapshot before the first cleanup only, the slot), `dns_check_test.go` (§3.14's verdicts, refusals, roles and limit, and aliases given at creation), `site_create_db_test.go` (the chosen database, the toggle, the field

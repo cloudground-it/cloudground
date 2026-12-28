@@ -142,7 +142,7 @@ func (s *Server) handlePatchSite(w http.ResponseWriter, r *http.Request, c *call
 // Staging (SPEC.md §3.7).
 
 func (s *Server) handleCreateStaging(w http.ResponseWriter, r *http.Request, c *call) {
-	stg, task, err := s.stagingSvc().Create(r.Context(), c.Actor(), c.Site)
+	stg, task, err := s.stagingSvc().Create(r.Context(), c.Actor(), c.Site, newCopy{})
 	if err != nil {
 		replyFailure(w, err)
 		return
@@ -160,7 +160,12 @@ func (s *Server) handleRecreateStaging(w http.ResponseWriter, r *http.Request, c
 }
 
 func (s *Server) handleStagingCredentials(w http.ResponseWriter, r *http.Request, c *call) {
-	cred, err := s.stagingSvc().Credentials(c.Actor(), c.Site)
+	stg, err := s.stagingSvc().Of(c.Site)
+	if err != nil {
+		respondErr(w, http.StatusNotFound, "this site has no staging copy")
+		return
+	}
+	cred, err := s.stagingSvc().Credentials(c.Actor(), stg)
 	if err != nil {
 		replyFailure(w, err)
 		return

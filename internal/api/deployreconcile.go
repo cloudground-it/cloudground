@@ -128,6 +128,12 @@ func (s *Server) runDeployReconcile(ctx context.Context, r *jobs.Run) error {
 		if d.SiteID != site.ID {
 			continue
 		}
+		// A merge still at work settles its own release, with the uploads
+		// and tables that go with it.
+		if merging, err := s.Store.MergeOwnsDeployment(d.ID); err != nil || merging {
+			s.logIfErr(err, "MergeOwnsDeployment")
+			continue
+		}
 		if err := s.settleInFlight(ctx, site, d, cur, r.Progress); err != nil {
 			failures = append(failures, d.ReleaseID+": "+err.Error())
 		}

@@ -83,6 +83,7 @@ type Paths struct {
 	DBRegistry    string // its record of each site's databases and accounts, beside SiteIndex; "" is databases.json in WorkDir
 	StateDB       string // the API's state database, which a self-update snapshots first; "" snapshots none
 	Quarantine    string // the files the malware scan moved out of the sites, per site id; "" keeps none
+	Staging       string // what staging copies matched and what merges replaced, per site id; "" keeps none
 	Signatures    string // the malware scan's signature set, readable in a site's sandbox
 	AuthLogSocket string // where WordPress vhosts log failed sign-ins for the block list; "" logs none
 	TrafficDir    string // each site's traffic statistics (#33), aggregates only
@@ -128,6 +129,7 @@ func DefaultPaths() Paths {
 		DBRegistry:    "/var/lib/cloudground-agent/databases.json",
 		StateDB:       "/var/lib/cloudground/state.db",
 		Quarantine:    "/var/lib/cloudground-agent/quarantine",
+		Staging:       "/var/lib/cloudground-agent/staging",
 		Signatures:    "/var/lib/cloudground-signatures",
 		AuthLogSocket: blocklist.DefaultSocket,
 		TrafficDir:    traffic.DefaultDir,

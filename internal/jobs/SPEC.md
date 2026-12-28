@@ -253,7 +253,7 @@ Locks as in §3. "Resumable" = has `Run`; "rerun" = `Rerun`.
 | Kind | Site | Locks | Resumable | Quiet | Notes |
 | --- | --- | --- | --- | --- | --- |
 | `site.create` | new site | `site` | no | | canceled before it ran: the record goes (nothing was provisioned); interrupted: a site still `provisioning` goes to `error` (a delete cleans it up, R-3.13) |
-| `site.delete` | site | `site` (+ its staging's) | no | | dedup `site.delete:<site>` (a second delete joins the first); canceled before it ran: the site gets its previous status back; canceled between the staging copy and production: production gets its status back; interrupted: a site still `deleting` goes to `error` |
+| `site.delete` | site | `site` (+ its staging copies') | no | | dedup `site.delete:<site>` (a second delete joins the first); canceled before it ran: the site gets its previous status back; canceled between a staging copy and production: production gets its status back; interrupted: a site still `deleting` goes to `error` |
 | `site.update` | site | `site` | rerun | | `PATCH /api/sites/{id}` (internal/api/SPEC.md §3.5): payload carries the request's fields, their previous values and the generations around the change; renders the site, and switches the object cache when that changed (alone, it is not rendered); a failure or a cancel before it starts puts the fields back where no later change replaced them, and a cancel that leaves the site as it was rendered marks it applied |
 | `site.apply-config`, `site.php`, `wp.object_cache` | site | `site` | rerun | | as `site.update`; queued only by the routes removed in R-8.2 (`PUT /config`, `PUT /php`, `POST /wp/object-cache`), still registered so a job queued before an upgrade runs; `wp.object_cache` only switches the object cache |
 | `certificate.issue` | site | `site` | no | | |
@@ -261,6 +261,10 @@ Locks as in §3. "Resumable" = has `Run`; "rerun" = `Rerun`.
 | `runtime.install` | — | `apt` | no | | payload `{runtime, version}`; `RuntimeInstall` (internal/api/SPEC.md §3.21) |
 | `staging.create` | production | `site` ×2 (production, new staging) | no | | canceled before it ran: the staging record goes; interrupted: the staging copy, if still `provisioning`, goes to `error` |
 | `staging.recreate` | production | `site` ×2 (production, old staging) | no | | stops between removing the old copy and cloning again; interrupted: a new copy left `provisioning` goes to `error` |
+| `staging.update` | production | `site` ×2 (production, the copy) | no | | payload `{staging_id}`; one agent call (internal/api/SPEC.md §3.7.2); interrupted: what it brought in stands |
+| `staging.merge` | production | `site` ×2 | rerun | | payload `{staging_id, merge_id}`; the rest is the merge's record (internal/api/SPEC.md §3.7.3); a rerun resumes from the step it reached; a cancel stops it before production changes, not after; one that will not run again leaves the merge `failed` |
+| `staging.undo` | production | `site` ×2 | rerun | | the same payload; interrupted for good, or canceled before it ran: the merge is as it was |
+| `staging.sweep` | — | — | rerun | quiet | drops what merges older than 14 days keep (internal/api/SPEC.md §3.7.4) |
 | `staging.database-push` | production | `site` ×2, `repo` | no | | a cancel stops it before the tables are promoted |
 | `deploy.create` | site | `site` | yes | | payload `{deployment_id, source_dir}`; the deployment state machine (internal/api/SPEC.md §4): canceled before it ran, the deployment is `canceled`; interrupted, `failed` |
 | `deploy.promote` | site | `site` | rerun | | payload `{deployment_id, from}`; a promote is idempotent; interrupted for good, the release goes back to `from` |
@@ -371,10 +375,12 @@ before the panel's services are restarted (`POST /api/panel/update`, `cgctl
 update`) or removed (`cgctl uninstall`): every `backup.` kind (a backup, a
 verification, retention, a prune or a restore holds restic's lock on the
 repository and leaves a partial snapshot or a half-restored site when cut),
-and the kinds that are not resumable and would fail half done: `site.create`,
-`site.delete`, `migration.import`, `staging.database-push`,
+the kinds that are not resumable and would fail half done: `site.create`,
+`site.delete`, `migration.import`, `staging.database-push`, `staging.update`,
 `database.import`, `database.export`, `database.create`, `database.drop`,
-`dbstudio.import`, `dbstudio.export`, `wp.update`, `wp.update.scheduled`, `apt.upgrade`. A queued job does not
+`dbstudio.import`, `dbstudio.export`, `wp.update`, `wp.update.scheduled`, `apt.upgrade`; and `staging.merge` and
+`staging.undo`, which do resume, but would leave production half merged for
+as long as the panel is away. A queued job does not
 block: it waits for the panel to come back. The callers name the job's id
 and kind, so the operator knows what to wait for.
 

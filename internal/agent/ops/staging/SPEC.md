@@ -2,12 +2,14 @@
 
 A staging site is an ordinary site (`sites` row, Unix user, tree, database,
 PHP pool, vhost) whose `StagingOf` names its production site. This package
-clones production into it, compares the two trees, lists the staging
-database's tables with the push policy applied, and pushes selected tables
-back to production. The API owns the records, the secrets and the safety
-snapshot taken before a push (Phase 0, R-0.10); the agent owns everything that
-touches the two sites, and the policy that says which tables may never be
-pushed.
+clones production into it, tells what each of the two changed since they last
+matched, merges chosen pieces of the copy into production and undoes that,
+and brings production into the copy again. A site can have several copies;
+every method is about one. The older calls, from when a site had one copy,
+list what differs and push tables (§3, §5, §6). The API owns the records, the
+secrets, the measurements and the safety snapshot taken before a push
+(Phase 0, R-0.10); the agent owns everything that touches the two sites, and
+the policy that says which tables may never be pushed.
 
 ## 1. Methods
 
@@ -17,6 +19,12 @@ pushed.
 | `StagingDiff` | `StagingParams{Production, Staging}` → `StagingDiffResult` | Sites, read-only, 15 min |
 | `StagingTables` | `StagingParams{Production, Staging}` → `StagingTablesResult{Tables: [{Name, Protected, Reason}]}` | Sites, read-only, 2 min |
 | `SyncStagingDatabase` | `SyncStagingDBParams{Production, Staging, Tables}` → `{"tables", "count"}` | Sites, locks itself, 2 h |
+| `CompareStaging` | `StagingParams{Production, Staging}` → `StagingCompareResult` (§8) | Sites, read-only, 30 min |
+| `PrepareStagingMerge` | `StagingMergeParams{Production, Staging, Merge, ReleaseID, Items, Tables}` → `StagingMergeResult{Release, Files, Media}` (§9.1) | Sites, locks itself, 1 h |
+| `ApplyStagingMerge` | the same with `Part`: `media` or `database` (§9.2) | Sites, locks itself, 2 h |
+| `SettleStagingMerge` | the same with `Outcome`: `merged`, `undone` or `dropped` (§9.4) | Sites, locks itself, 30 min |
+| `UndoStagingMerge` | `StagingUndoParams{Production, Merge, ReleaseID, Checked}` → `StagingMergeResult` (§9.3) | Sites, production's lock, 2 h |
+| `UpdateStaging` | `StagingUpdateParams{Production, Staging, Mode, Database}` → `StagingUpdateResult{Files, Tables}` (§10) | Sites, locks itself, 2 h |
 
 Every method refuses (`invalid`) a pair where `Staging.StagingOf` is not
 `Production.ID`, or where both name the same domain (the second lock would
@@ -194,7 +202,163 @@ not keep a copy.
 The API takes and restore-tests the safety snapshot before calling, under
 its backup slot (R-0.10), and purges the page cache afterwards.
 
-## 7. Verification
+## 7. Records
+
+To say who changed what, the agent remembers how a copy and production were
+when they last matched. The records are root's, under
+`/var/lib/cloudground-agent/staging/<site id>/` (`Records`; directories 0700,
+files 0600, written whole beside and renamed): someone who can edit a site's
+files cannot edit what a merge or its undoing will do as root. They go with
+the site (`DeleteSite`, ops/sites).
+
+- **`<copy id>/baseline.gz`**: `at`, `tables_at` (the database's own moment:
+  an update can leave the database alone), `by` (the merge that wrote it last,
+  0 for a clone or an update), every file as size, modification time and
+  SHA-256 (none for uploads and files over 8 MiB), the version of WordPress and of each plugin and theme, and for each
+  table a checksum on each side. Both, because the copy's rows carry its own
+  addresses and differ from production's from the start. Written after a
+  clone, an update and a merge. A tree past the walk's bound gets none: a
+  partial one would call every file past it new.
+- **`<production id>/merge-<n>/`**: what merge n does and what it replaced
+  (§9): `plan.json` (each file as it was and as the merge leaves it, and the
+  tables' checksums right after the push), `files/`, `tables.sql`, and the
+  copy's `baseline.gz` as it was before.
+
+A copy made before v1.2.0 has no baseline until it is started over (§10).
+
+A table's **checksum** is the count of its rows and the sum of each row's
+CRC32, whatever their order: enough to see a change, no proof against someone
+hiding one. Of `*_options` only names and values count, without transients
+and the options WordPress rewrites all day (`cron`, `rewrite_rules`,
+`recently_activated`, …): a copy nobody touched would always look changed.
+
+## 8. Compare
+
+The files of a site are those of its live release and its uploads
+(`shared/uploads`), under one set of names. What a site writes by itself is
+left out: caches, logs, updates in progress, the panel's connector,
+Elementor's generated stylesheets; `.git` too. So is `wp-config.php` at the
+top, even as a file in place of the link to the site's own: it has that site's
+database and keys. A file is unchanged when its
+size and time are the recorded ones, or its content is (SHA-256, up to 8 MiB).
+Uploads are told by size and time alone: reading years of them would take
+longer than anyone waits, and what copies one keeps its time.
+
+### 8.1 Items
+
+Files are told by what a person thinks of: WordPress itself (`core`: `wp-admin`,
+`wp-includes`, its files at the top), each plugin (`plugin:<folder>`), each
+theme (`theme:<folder>`), each month of uploads or folder of them
+(`media:<dir>`), and every other folder (`files:<dir>`; outside WordPress only
+these and media). WordPress and a plugin are **whole**: half of one would not
+work, so they are merged all together; the rest can be merged but for some
+files. A plugin's or theme's name and version are read from its header, never
+by running it.
+
+### 8.2 Sides
+
+With a baseline, each file was added, modified or removed on the copy, on
+production, on both or on neither. An item changed only on the copy or only on
+production says so. A whole item changed on both is one item, `both`, and
+needs a person's answer. A folder is `both` only when the same file changed on
+both; otherwise its two halves are an item each, because they do not touch.
+
+Without a baseline nothing says who changed what: whatever differs is `both`,
+but a file that only production has is production's. Taken for a removal
+made on the copy, it would delete the uploads visitors made since.
+
+Each item carries a **digest** of its files on both sides. A merge names the
+item with it, so what is merged is what was looked at.
+
+### 8.3 Tables and bounds
+
+Each of the copy's tables, with the push policy (§5) and the side it changed
+on, `content`, `settings` or `other`, and the rows on each side when the copy
+changed it. Protected ones are listed and not read. At most 400 items, 200 files
+listed in each, and the walk's own bounds; `truncated` says it was cut. A
+merge works on the whole of an item, listed or not.
+
+## 9. Merge
+
+Four calls, because Performance Guard and the release's promotion, between
+them, are the panel's. Production is untouched until the release is promoted
+or a part is applied.
+
+### 9.1 Prepare
+
+Refused when the walk of the code was cut on either side and code was chosen
+(400): half of a plugin would go in; uploads and tables still can. Under both
+locks: the push policy for the tables; the comparison again, where
+an item whose digest is not the one asked for, or that is gone, is a conflict
+(`staging.changed`, with its name). Then the plan: each file with what it will
+be, or that it goes; for a whole item production's becomes the copy's,
+whichever side a file changed on, otherwise only what the copy changed, but
+for the files left out. Production's version of each file is copied to
+`files/`. With code among them, the release `ReleaseID` is built from
+production's live release with those files changed (ops/release `BuildEdited`),
+owned by production's user. A failure leaves neither folder nor release.
+Repeated, it starts over.
+
+### 9.2 Apply
+
+`media`: the planned uploads are copied into production's, or removed; one that
+changed on the copy since the plan is a conflict, and so is one production
+changed (`staging.changed`): what was kept of it is not what would be lost.
+`database`: production's own
+tables are dumped to `tables.sql` first, and that dump restored once in a
+throwaway database to know it can be; only then the copy's are pushed (§6,
+steps 4 to 7). A table production lacks is noted, for the undo to drop. The
+tables' checksums are read around the push and kept in the plan: a row a
+visitor writes while the merge is verified is production's change. Both
+parts can be repeated: the dump has its name only once whole, so a repeat never
+keeps the copy's rows as production's. A file takes its place in one rename from
+`.cg-merge-tmp` beside it; one an agent that died left there is removed by the
+next call on that folder (apply, undo, a copy's update), and is never part of a
+comparison.
+
+### 9.3 Undo
+
+Each file is the merge's, the one from before (the merge or an earlier undo
+stopped half way), or neither: production changed it since, and that change
+would be lost. A person's undo (`Checked` false) is then refused
+(`staging.undoChanged`, with the path); the merge's own way back (`Checked`)
+leaves that upload as it is and puts back the others. Tables are not checked,
+and the panel says so before asking. With `ReleaseID`, the release with production's own code is built first
+(it can fail with nothing changed), from the live one, so what production
+changed elsewhere stays; without it the caller goes back to a release itself.
+Then uploads go back, then the tables, in one import that puts everything back
+if it fails. It can be repeated. A merge whose folder is gone is
+`staging.mergeGone`.
+
+### 9.4 Settle
+
+- `merged`: the baseline takes what was merged, tables by the checksums of the
+  push (§9.2) (not for a copy without one: it
+  would cover a part), the old one kept in the merge's folder; the folders of
+  production's older merges go, because only the newest can be undone.
+- `undone`: the baseline from before comes back, if this merge wrote the last
+  one; the folder goes.
+- `dropped`: the folder goes. Production never changed, or can no longer be
+  put back.
+
+## 10. Update
+
+Brings production's files, and its database when asked, into the copy as it
+is: its user, address, password, certificate, keys and `wp-config.php` stay.
+
+- `keep`: only what changed on production alone. What the copy changed stays,
+  and so does the whole of a plugin both changed: the next merge will ask.
+  Needs a baseline (`staging.noBaseline`).
+- `fresh`: everything becomes production's again, the database included, and
+  the baseline is written anew.
+
+A site past the walk's bounds is refused: a missing name would prove nothing.
+The database is replaced whole, in one import, with the address rewritten and
+`blog_public` 0 as in a clone (§2.8). Precompressed assets are made again, and
+the copy's caches refreshed. It can be repeated: it starts from what differs
+then.
+
+## 11. Verification
 
 Unit (`staging_test.go`, Linux): the pair checks; the clone's links
 relative and resolving inside staging, production's config unchanged; the
@@ -209,4 +373,8 @@ production's uploads fails the clone and leaves nothing; lock ordering on a
 deleted site; the password file removed with the site.
 e2e (`features_test.go`): the R-2.3 layout checks, password protection and
 the internal key, diff, safe push, recreate, and the R-3.3 checks in
-PARITY.md.
+PARITY.md. Merges (`merge_test.go`, Linux): each side's changes told apart,
+with and without a baseline; a merge in and out with a file left, uploads
+added and removed, tables; what changed since refused; the update's two modes.
+e2e (`staging_copies_test.go`, `wordpress staging merge`): the same on a real
+WordPress, with the measurements.

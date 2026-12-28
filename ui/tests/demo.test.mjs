@@ -168,7 +168,7 @@ test('every change but this browser\'s own is refused, in the language asked', (
     }
   }
   // The sample data did not change.
-  assert.equal(demo.handle(req('GET', '/api/sites')).body.length, 7)
+  assert.equal(demo.handle(req('GET', '/api/sites')).body.length, 8)
   assert.equal(demo.handle(req('GET', '/api/sites/1')).body.config.cache_enabled, true)
   // What stays in the browser: the language, and signing in and out.
   assert.equal(demo.handle(req('PUT', '/api/account/profile', { body: { locale: 'de' } })).body.locale, 'de')

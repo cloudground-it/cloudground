@@ -71,7 +71,10 @@ pruned.
 | `CurrentRelease` | `CurrentReleaseParams{Site}` → `CurrentReleaseResult{ReleaseID}` | Sites, read-only, 1 min |
 | `RemoveReleases` | `RemoveReleasesParams{Site, ReleaseIDs}` → `RemoveReleasesResult{Removed}` | Sites, `LockLiveSite`, 10 min |
 
-Migration calls `Build` and `Promote` directly, holding the lock itself.
+Migration calls `Build` and `Promote` directly, holding the lock itself. A staging
+merge calls `BuildEdited`: `Build` from production's own live release, with the
+caller's changes made to the tree between steps 5 and 6 of §3, while only root
+can reach it (ops/staging SPEC §9.1).
 
 ## 3. Deploy
 

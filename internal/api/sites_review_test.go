@@ -167,7 +167,7 @@ func TestRefusedWorkLeavesNothingBehind(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.stagingSvc().Create(context.Background(), "t", site); problemOf(t, err).kind != probConflict {
+	if _, _, err := s.stagingSvc().Create(context.Background(), "t", site, newCopy{}); problemOf(t, err).kind != probConflict {
 		t.Fatalf("staging on a taken name: %v", err)
 	}
 	if _, err := s.Store.GetSiteByDomain("staging.drain.example.com"); !errors.Is(err, state.ErrNotFound) {
@@ -175,7 +175,7 @@ func TestRefusedWorkLeavesNothingBehind(t *testing.T) {
 	}
 	deleting := site
 	deleting.Status = state.SiteDeleting
-	if _, _, err := s.stagingSvc().Create(context.Background(), "t", deleting); problemOf(t, err).kind != probConflict {
+	if _, _, err := s.stagingSvc().Create(context.Background(), "t", deleting, newCopy{}); problemOf(t, err).kind != probConflict {
 		t.Fatalf("staging of a site being deleted: %v", err)
 	}
 

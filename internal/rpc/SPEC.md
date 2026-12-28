@@ -33,7 +33,7 @@ the validated value back through the pointer; handlers never validate a site the
 | --- | --- |
 | every type with a `Site` field | that site |
 | `DeployParams` | `Site`, then `SourceSite` (optional) |
-| `StagingParams`, `SyncStagingDBParams` | `Production`, then `Staging` |
+| `StagingParams`, `SyncStagingDBParams`, `StagingMergeParams`, `StagingUpdateParams` | `Production`, then `Staging` |
 
 ## 3. Validation
 
@@ -126,7 +126,7 @@ One file per domain, each type documented where it is declared:
 | `sites.go` | create, apply, delete, managed files |
 | `certs.go` | site certificates, the panel's certificate, certificate status |
 | `releases.go` | deploys, promote, rollback, migrations |
-| `staging.go` | staging copies, diff, tables, database push |
+| `staging.go` | staging copies, comparison, merge and undo, update, diff, tables, database push |
 | `backups.go` | backups, restores, restore tests, retention, repository test |
 | `cache.go` | page cache purge and warm, object-cache statistics |
 | `system.go` | status, services, logs, firewall, drift, self-update |

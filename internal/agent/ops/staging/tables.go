@@ -157,13 +157,24 @@ func (o *Ops) Push(ctx context.Context, p rpc.SyncStagingDBParams) (map[string]a
 		return nil, err
 	}
 	defer unlock()
-	if err := o.checkDatabases(ctx, prod, stg); err != nil {
+	if err := o.pushable(ctx, prod, stg, p.Tables); err != nil {
 		return nil, err
 	}
+	if err := o.pushTables(ctx, prod, stg, p.Tables); err != nil {
+		return nil, err
+	}
+	return map[string]any{"tables": p.Tables, "count": len(p.Tables)}, nil
+}
 
+// pushable refuses tables the copy does not have or the full policy
+// protects (SPEC §6.3). The caller holds both sites' locks.
+func (o *Ops) pushable(ctx context.Context, prod, stg state.Site, tables []string) error {
+	if err := o.checkDatabases(ctx, prod, stg); err != nil {
+		return err
+	}
 	present, err := o.DB.TableNames(ctx, stg.Config.Database.Name)
 	if err != nil {
-		return nil, fmt.Errorf("list staging's tables: %w", err)
+		return fmt.Errorf("list staging's tables: %w", err)
 	}
 	have := map[string]bool{}
 	for _, t := range present {
@@ -171,29 +182,36 @@ func (o *Ops) Push(ctx context.Context, p rpc.SyncStagingDBParams) (map[string]a
 	}
 	store, err := o.isStore(ctx, prod)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for _, t := range p.Tables {
+	for _, t := range tables {
 		if !have[t] {
-			return nil, agentrpc.NotFound("staging has no table %s", t)
+			return agentrpc.NotFound("staging has no table %s", t)
 		}
 		if why := Protected(t, store); why != "" {
-			return nil, agentrpc.Invalid("table %s holds %s of the live site and is never pushed", t, why)
+			return agentrpc.Invalid("table %s holds %s of the live site and is never pushed", t, why)
 		}
 	}
+	return nil
+}
+
+// pushTables puts the copy's tables in production's database and makes them
+// production's own (SPEC §6.4-6.7), or leaves the database as it was. The
+// caller holds both sites' locks and has checked the tables.
+func (o *Ops) pushTables(ctx context.Context, prod, stg state.Site, tables []string) error {
 	// Production's own indexing setting, put back after the push, and the
 	// name its WordPress uses, which the pushed rows are rewritten to.
 	public := map[string]string{}
 	var prodHost string
 	if isWordPress(prod) {
 		prodHost = o.wordPressHost(ctx, prod)
-		for _, t := range p.Tables {
+		for _, t := range tables {
 			if !strings.HasSuffix(strings.ToLower(t), "_options") {
 				continue
 			}
 			v, ok, err := o.blogPublic(ctx, prod.Config.Database.Name, t)
 			if err != nil {
-				return nil, err
+				return err
 			}
 			if ok {
 				public[t] = v
@@ -202,31 +220,31 @@ func (o *Ops) Push(ctx context.Context, p rpc.SyncStagingDBParams) (map[string]a
 	}
 
 	if err := os.MkdirAll(o.WorkDir, 0o700); err != nil {
-		return nil, err
+		return err
 	}
 	dir, err := os.MkdirTemp(o.WorkDir, "db-push-")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer os.RemoveAll(dir)
 	dump := filepath.Join(dir, "selected.sql")
-	if err := o.DB.DumpFile(ctx, stg.Config.Database.Name, dump, p.Tables...); err != nil {
-		return nil, fmt.Errorf("dump the selected staging tables: %w", err)
+	if err := o.DB.DumpFile(ctx, stg.Config.Database.Name, dump, tables...); err != nil {
+		return fmt.Errorf("dump the selected staging tables: %w", err)
 	}
 	// Over: production's other tables stay. A failure from here on puts
 	// production back exactly as it was.
 	tx, err := o.DB.Replace(ctx, prod.Config.Database.Name, dump, db.Over)
 	if err != nil {
-		return nil, fmt.Errorf("import the selected tables: %w", err)
+		return fmt.Errorf("import the selected tables: %w", err)
 	}
 	if isWordPress(prod) {
-		extra := append(append([]string{}, p.Tables...), "--precise", "--skip-columns=guid")
+		extra := append(append([]string{}, tables...), "--precise", "--skip-columns=guid")
 		if err := o.rewriteURLs(ctx, prod, []string{strings.ToLower(stg.Domain)}, prodHost, extra...); err != nil {
-			return nil, tx.Rollback(fmt.Errorf("rewrite the pushed addresses: %w", err))
+			return tx.Rollback(fmt.Errorf("rewrite the pushed addresses: %w", err))
 		}
 		for t, v := range public {
 			if err := o.setBlogPublic(ctx, prod.Config.Database.Name, t, v); err != nil {
-				return nil, tx.Rollback(fmt.Errorf("restore production's indexing setting: %w", err))
+				return tx.Rollback(fmt.Errorf("restore production's indexing setting: %w", err))
 			}
 		}
 	}
@@ -236,7 +254,7 @@ func (o *Ops) Push(ctx context.Context, p rpc.SyncStagingDBParams) (map[string]a
 			o.log().Warn("the pushed tables are in; refreshing the site's caches failed", "site", prod.Domain, "err", err)
 		}
 	}
-	return map[string]any{"tables": p.Tables, "count": len(p.Tables)}, nil
+	return nil
 }
 
 // blogPublic reads the blog_public option of an options table.

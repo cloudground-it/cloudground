@@ -3,8 +3,8 @@ import type { Site } from '~/types'
 
 export interface CurrentSite {
   site: Ref<Site>
-  /** Production's staging copy, when there is one. */
-  staging: Ref<Site | null>
+  /** Production's staging copies. */
+  copies: Ref<Site[]>
   refresh: () => Promise<void>
 }
 
