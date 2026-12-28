@@ -311,7 +311,10 @@ steps 4 to 7). A table production lacks is noted, for the undo to drop. The
 tables' checksums are read around the push and kept in the plan: a row a
 visitor writes while the merge is verified is production's change. Both
 parts can be repeated: the dump has its name only once whole, so a repeat never
-keeps the copy's rows as production's.
+keeps the copy's rows as production's. A file takes its place in one rename from
+`.cg-merge-tmp` beside it; one an agent that died left there is removed by the
+next call on that folder (apply, undo, a copy's update), and is never part of a
+comparison.
 
 ### 9.3 Undo
 

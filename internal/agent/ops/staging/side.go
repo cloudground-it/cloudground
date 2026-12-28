@@ -36,6 +36,7 @@ type side struct {
 	// full: the walk stopped at its bound, so a missing name proves nothing.
 	// cut: it did among the code, so not even a plugin's list is whole.
 	full, cut bool
+	temps     []string // left by a put that never ended
 }
 
 // generated are the folders and files a site writes by itself, never part
@@ -93,6 +94,10 @@ func (s *side) walk(rel, prefix string, bound int) error {
 		// Where something made a file of it, it still holds that site's
 		// database and keys: never the other's.
 		if !fi.Mode().IsRegular() || prefix == "" && name == "wp-config.php" {
+			return nil
+		}
+		if path.Base(name) == mergeTemp {
+			s.temps = append(s.temps, name)
 			return nil
 		}
 		if n == bound {
@@ -230,6 +235,27 @@ func alike(a, b *side, name string) bool {
 
 // mergeTemp is where a file is written beside its place before it takes it.
 const mergeTemp = ".cg-merge-tmp"
+
+// clearTemps removes what an agent that died in a put left beside the
+// uploads of ops, in a folder anyone can read.
+func clearTemps(r *sitefs.Root, ops []mergeOp) error {
+	seen := map[string]bool{}
+	for _, op := range ops {
+		dir := path.Dir(op.Path)
+		if !isMedia(op.Path) || seen[dir] {
+			continue
+		}
+		seen[dir] = true
+		tmp := upload(dir + "/" + mergeTemp)
+		if _, err := r.Lstat(tmp); err != nil {
+			continue
+		}
+		if err := drop(r, tmp, sharedUploads); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // put makes toRel in to a copy of the regular file fromRel, with its time,
 // in one rename. Its old .gz goes: it would be served instead.

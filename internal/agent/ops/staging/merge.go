@@ -255,6 +255,9 @@ func (o *Ops) applyMedia(prod, stg state.Site, plan mergePlan) error {
 		return err
 	}
 	defer sr.Close()
+	if err := clearTemps(pr, plan.Ops); err != nil {
+		return err
+	}
 	now := &side{r: pr, files: map[string]node{}, full: true}
 	for _, op := range plan.Ops {
 		if !isMedia(op.Path) {
@@ -412,6 +415,9 @@ func (o *Ops) Undo(ctx context.Context, p rpc.StagingUndoParams) (rpc.StagingMer
 		if res.Release, err = o.buildWith(ctx, prod, p.ReleaseID, plan.Ops, func(op mergeOp) (*sitefs.Root, bool) { return saved, op.Had }); err != nil {
 			return res, err
 		}
+	}
+	if err := clearTemps(pr, plan.Ops); err != nil {
+		return res, err
 	}
 	for _, op := range plan.Ops {
 		if !isMedia(op.Path) || !back[op.Path] {

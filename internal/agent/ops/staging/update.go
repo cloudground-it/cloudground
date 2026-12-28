@@ -51,6 +51,11 @@ func (o *Ops) Update(ctx context.Context, p rpc.StagingUpdateParams) (rpc.Stagin
 		return res, agentrpc.Invalid("the site has too many files to update a copy of it")
 	}
 
+	for _, n := range c.stg.temps {
+		if err := c.stg.r.RemoveAll(c.stg.rel(n)); err != nil {
+			return res, confined(err)
+		}
+	}
 	names := c.incoming(fresh)
 	for _, n := range names {
 		if _, ok := c.prod.get(n); ok {

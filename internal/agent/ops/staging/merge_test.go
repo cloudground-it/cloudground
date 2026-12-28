@@ -553,6 +553,50 @@ func TestUploadsChangedDuringAMergeAreKept(t *testing.T) {
 	}
 }
 
+// An agent killed as it wrote a file leaves its temporary beside it: what
+// goes on from there removes it, and no comparison calls it a change.
+func TestWhatADeadAgentLeftBesideAFileGoes(t *testing.T) {
+	ctx := context.Background()
+	f := newPair(t)
+	f.work(t)
+	left := func(s state.Site, dir string) string {
+		p := f.file(s, "wp-content/uploads/"+dir+"/"+mergeTemp)
+		write(t, p, "half")
+		return p
+	}
+	gone := func(when, p string) {
+		t.Helper()
+		if _, err := os.Lstat(p); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("%s: %s is still there (%v)", when, p, err)
+		}
+	}
+	p := rpc.StagingMergeParams{Production: f.prod, Staging: f.stg, Merge: 9, Items: picks(f.compared(t), nil), Part: "media"}
+	p.Items = slices.DeleteFunc(p.Items, func(it rpc.StagingPick) bool { return !strings.HasPrefix(it.ID, "media:") })
+	if _, err := f.Prepare(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	was := lines(f.compared(t))
+	tmp, own := left(f.prod, "2026/12"), left(f.stg, "2026/12")
+	if got := lines(f.compared(t)); !slices.Equal(got, was) {
+		t.Fatalf("compared %v, want %v", got, was)
+	}
+	// Undone before it had written anything there, with the folder it made.
+	undo := rpc.StagingUndoParams{Production: f.prod, Merge: 9, Checked: true}
+	if _, err := f.Undo(ctx, undo); err != nil {
+		t.Fatal(err)
+	}
+	gone("undo", filepath.Dir(tmp))
+	left(f.prod, "2026/12")
+	if _, err := f.Apply(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+	gone("apply", tmp)
+	if _, err := f.Ops.Update(ctx, rpc.StagingUpdateParams{Production: f.prod, Staging: f.stg, Mode: "keep"}); err != nil {
+		t.Fatal(err)
+	}
+	gone("update", own)
+}
+
 // Only the newest merge of a production site can be undone, and a site's
 // records go with it.
 func TestSettleForgetsOlderMerges(t *testing.T) {
