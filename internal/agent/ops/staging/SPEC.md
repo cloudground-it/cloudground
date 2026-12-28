@@ -183,8 +183,9 @@ not keep a copy.
    imported over it (the other tables stay); a failure here or in any later
    step puts production back exactly as it was.
 6. **WordPress**: the URL rewrite (§4) from staging's domain to the name
-   production's WordPress gives itself, limited to the pushed tables,
-   `--skip-columns=guid`, as production's user. That name is read before
+   production's WordPress gives itself, limited to the pushed tables
+   (named, with `--all-tables`: without it wp-cli leaves out the names WordPress
+   itself does not know, every plugin's table), `--skip-columns=guid`, as production's user. That name is read before
    the import: the host of `wp option get home --skip-plugins
    --skip-themes` (the last output line that is a URL, as a plugin may
    print around it), when it is one of production's names; otherwise the

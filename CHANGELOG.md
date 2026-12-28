@@ -12,6 +12,10 @@ the commits.
 - **a merge takes as many database tables as the site has**: it stopped at 50, fewer than a WordPress
   with a few plugins, and said so only after you confirmed. The same goes for copying tables from
   staging to the live site.
+- **merged plugin tables get the live site's address**: when you merged database tables, those that
+  belong to a plugin kept the staging address in their rows, and a merge of plugin tables alone failed.
+  If you merged or copied plugin tables with an earlier version, look for the staging address in the
+  live site's database: Quarry's search and replace changes it.
 - **email works on port 465 with STARTTLS chosen**: that port wants TLS from the start, so nothing was
   sent, alerts included. The panel now connects the right way, and the form tells you when the port and
   the security don't match.

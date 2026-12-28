@@ -235,7 +235,10 @@ func (o *Ops) pushTables(ctx context.Context, prod, stg state.Site, tables []str
 		return fmt.Errorf("import the selected tables: %w", err)
 	}
 	if isWordPress(prod) {
-		extra := append(append([]string{}, tables...), "--precise", "--skip-columns=guid")
+		// Without --all-tables wp-cli keeps, of the tables named, those
+		// WordPress itself knows: a plugin's kept the copy's addresses with
+		// no word, and on their own were an error (#266).
+		extra := append(append([]string{}, tables...), "--all-tables", "--precise", "--skip-columns=guid")
 		if err := o.rewriteURLs(ctx, prod, []string{strings.ToLower(stg.Domain)}, prodHost, extra...); err != nil {
 			return tx.Rollback(fmt.Errorf("rewrite the pushed addresses: %w", err))
 		}

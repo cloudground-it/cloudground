@@ -228,7 +228,7 @@ func (b *stagingBench) pieces(t *testing.T) {
 	for i := range many {
 		n := fmt.Sprintf("wp_cg_many_%02d", i)
 		extra = append(extra, n)
-		fmt.Fprintf(&create, "CREATE TABLE %s (v VARCHAR(190)); INSERT INTO %s VALUES ('https://%s/%d');", n, n, b.dom, i)
+		fmt.Fprintf(&create, "CREATE TABLE %s (id INT PRIMARY KEY, v VARCHAR(190)); INSERT INTO %s VALUES (1, 'https://%s/%d');", n, n, b.dom, i)
 		fmt.Fprintf(&dropMany, "DROP TABLE IF EXISTS %s;", n)
 	}
 	if res := h.run("mariadb", cdb, "-e", create.String()); res.Code != 0 {
@@ -276,7 +276,7 @@ func (b *stagingBench) pieces(t *testing.T) {
 		h.check(t, "#259: what was merged belongs to production's user", owner, f.fsu)
 	}
 	h.check(t, "#263: every one of a merge's many tables goes in", manyIn(), fmt.Sprint(many))
-	h.check(t, "#263: the last of them has production's address", h.run("mariadb", "-N", pdb, "-e", "SELECT v FROM "+extra[many-1]).Trim(), fmt.Sprintf("https://%s/%d", f.fs, many-1))
+	h.check(t, "#266: a plugin's table has production's address", h.run("mariadb", "-N", pdb, "-e", "SELECT v FROM "+extra[many-1]).Trim(), fmt.Sprintf("https://%s/%d", f.fs, many-1))
 	h.check(t, "#259: production keeps its own address", h.wp(f.fsu, f.fp, "option", "get", "home").Trim(), home)
 	h.check(t, "#259: production answers after the merge", h.get(f.fs, "/sample-page/").CodeStr(), "200")
 	cmp = b.compare(t)
