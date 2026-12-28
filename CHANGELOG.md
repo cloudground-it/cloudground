@@ -62,7 +62,7 @@ choose Update copy and start over from the live site. `cgctl safe-push` and the 
 staging work as before, on the copy at `staging.<domain>`.
 
 **Upgrading from v1.1.3** is one update, from the panel or with `cgctl update`. HTTP/2 on port 8443
-comes with the installer: run it again to get it on a server you already have.
+comes with the installer: on a server you already have, run `cgctl install` as root to get it.
 
 ## v1.1.3
 
