@@ -18,9 +18,6 @@ import (
 // tableRe is a table name a push may name.
 var tableRe = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 
-// maxPushed bounds the tables of one push.
-const maxPushed = 50
-
 // protectedRules is the push policy (SPEC §5): user accounts always; for a
 // store, the WordPress tables WooCommerce keeps orders, notes and reviews in
 // (by suffix) and WooCommerce's own live tables (by substring). The first
@@ -139,8 +136,8 @@ func (o *Ops) Push(ctx context.Context, p rpc.SyncStagingDBParams) (map[string]a
 	if err := pair(prod, stg); err != nil {
 		return nil, err
 	}
-	if len(p.Tables) == 0 || len(p.Tables) > maxPushed {
-		return nil, agentrpc.Invalid("select between 1 and %d database tables", maxPushed)
+	if len(p.Tables) == 0 || len(p.Tables) > rpc.MaxStagingTables {
+		return nil, agentrpc.Invalid("select between 1 and %d database tables", rpc.MaxStagingTables)
 	}
 	seen := map[string]bool{}
 	for _, t := range p.Tables {

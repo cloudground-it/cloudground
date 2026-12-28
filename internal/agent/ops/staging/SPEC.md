@@ -171,7 +171,7 @@ not keep a copy.
 
 ## 6. Push (SyncStagingDatabase)
 
-1. **Refusals, before any database call**: the pair check; 1 to 50 tables,
+1. **Refusals, before any database call**: the pair check; 1 to 1000 tables,
    each `^[A-Za-z0-9_]{1,64}$`, no duplicates; tables protected by the
    static policy (site type and profile); invalid database names.
 2. **Locks**: production's, then staging's, both live.

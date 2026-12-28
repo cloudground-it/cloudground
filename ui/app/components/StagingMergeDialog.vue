@@ -27,7 +27,7 @@ const rows = computed(() => {
     warn: it.copy === 'removed' || it.side === 'both'
   }))
   // First: it is what an undo can cost the most.
-  if (props.tables.length) out.unshift({ key: 'db', name: t('staging.review.database'), note: props.tables.join(', '), warn: true })
+  if (props.tables.length) out.unshift({ key: 'db', name: t('staging.review.database'), note: props.tables.length > 12 ? t('staging.review.tables', { n: props.tables.length }, props.tables.length) : props.tables.join(', '), warn: true })
   return out
 })
 

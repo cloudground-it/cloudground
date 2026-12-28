@@ -7,6 +7,16 @@ nothing else.
 Entries say what a person running the panel will notice. The reasons and the measurements are in
 the commits.
 
+## v1.2.1
+
+- **a merge takes as many database tables as the site has**: it stopped at 50, fewer than a WordPress
+  with a few plugins, and said so only after you confirmed. The same goes for copying tables from
+  staging to the live site.
+- **email works on port 465 with STARTTLS chosen**: that port wants TLS from the start, so nothing was
+  sent, alerts included. The panel now connects the right way, and the form tells you when the port and
+  the security don't match.
+- an email error says when the server never answered, instead of just "EOF".
+
 ## v1.2.0
 
 - **a site can have up to five staging copies**, each with its own name and address: one for a

@@ -51,13 +51,16 @@ func TestStagingPushChecksInOrder(t *testing.T) {
 	_, err = push([]string{"wp_posts"}, "staging.push.example.com")
 	expect("wrong confirmation", err, probInvalid, "type the production domain to confirm database promotion")
 	_, err = push(nil, prod.Domain)
-	expect("no tables", err, probInvalid, "select between 1 and 50 tables")
-	many := make([]string, 51)
+	expect("no tables", err, probInvalid, "select between 1 and 1000 tables")
+	many := make([]string, 1001)
 	for i := range many {
 		many[i] = fmt.Sprintf("t%d", i)
 	}
 	_, err = push(many, prod.Domain)
-	expect("51 tables", err, probInvalid, "select between 1 and 50 tables")
+	expect("1001 tables", err, probInvalid, "select between 1 and 1000 tables")
+	// #263: a WordPress with a few plugins has more than 50.
+	_, err = push(many[:200], prod.Domain)
+	expect("200 tables are not too many", err, probInvalid, "staging has no table t0")
 	_, err = push([]string{"wp_posts", "wp_nope", "wp_wc_orders"}, prod.Domain)
 	expect("a missing table first", err, probInvalid, "staging has no table wp_nope")
 	_, err = push([]string{"wp_wc_orders", "wp_nope"}, prod.Domain)

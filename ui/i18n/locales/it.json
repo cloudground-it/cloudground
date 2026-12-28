@@ -321,6 +321,7 @@
     "host": "Server SMTP",
     "port": "Porta",
     "portHelp": "Vuota: 587, 465 o 25, secondo la sicurezza.",
+    "portMismatch": "La porta {port} di solito usa {security}. Scegli questa sicurezza o controlla la porta con il tuo provider.",
     "securityLabel": "Sicurezza",
     "security": {
       "starttls": "STARTTLS",

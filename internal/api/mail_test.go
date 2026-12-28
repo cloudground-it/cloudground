@@ -457,3 +457,35 @@ func TestMailGateKeepsTheSiteToItsOwnNames(t *testing.T) {
 		t.Errorf("own relay: %q", msg)
 	}
 }
+
+// §14.1: port 465 is TLS from the first byte, whatever TLS was asked for; a
+// relay that says nothing is told apart from one that refuses.
+func TestMailPort465(t *testing.T) {
+	for _, tc := range []struct {
+		security string
+		port     int
+		want     bool
+	}{
+		{mailTLS, 0, true}, {mailTLS, 2525, true}, {mailStartTLS, 465, true}, {"", 465, true},
+		{mailStartTLS, 0, false}, {mailStartTLS, 587, false}, {"", 0, false}, {mailNone, 465, false}, {mailNone, 0, false},
+	} {
+		if got := tlsFromStart(state.MailRelay{Security: tc.security, Port: tc.port}); got != tc.want {
+			t.Errorf("TLS from the start for %q on %d: %v", tc.security, tc.port, got)
+		}
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			c.Close()
+		}
+	}()
+	err = smtpSend(context.Background(), outgoing{relay: state.MailRelay{Host: "127.0.0.1", Port: ln.Addr().(*net.TCPAddr).Port, From: "relay@example.com"},
+		from: "relay@example.com", to: []string{"ann@example.com"}, msg: []byte("x")})
+	if err == nil || !strings.Contains(err.Error(), "did not greet") {
+		t.Fatalf("a silent relay: %v", err)
+	}
+}
