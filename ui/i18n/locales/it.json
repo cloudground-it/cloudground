@@ -633,7 +633,10 @@
       "tables": "Le tabelle scelte sostituiscono quelle della produzione, compreso ciò che è stato scritto lì dal {date}.",
       "tablesNoBase": "Le tabelle scelte sostituiscono quelle della produzione, compreso ciò che è stato scritto lì dopo la creazione della copia.",
       "action": "Unisci in produzione",
-      "started": "Unione avviata"
+      "started": "Unione avviata",
+      "measuresSlower": "Prima misura le pagine: si ferma solo se una pagina della copia dà errore, e la produzione resta com’è.",
+      "slower": "Unisci anche se il sito diventa più lento",
+      "slowerHint": "Per esempio quando in produzione c’è ancora un sito quasi vuoto. Se una pagina della copia dà errore, si ferma comunque."
     },
     "group": {
       "core": "WordPress",
@@ -662,7 +665,7 @@
       "done": "Unione in {domain} completata",
       "doneHint": "Le modifiche di «{copy}» sono in produzione.",
       "blocked": "Unione fermata: la copia risponde peggio",
-      "blockedHint": "La produzione non è cambiata. Guarda le misure, sistema la copia e riprova.",
+      "blockedHint": "La produzione non è cambiata. Sistema la copia e riprova.",
       "unsure": "Unione fermata: misure non affidabili",
       "unsureHint": "La produzione non è cambiata. Il server era troppo occupato per misurare bene: riprova più tardi.",
       "untouchedHint": "La produzione non è cambiata.",
@@ -678,7 +681,11 @@
       "forceTitle": "Unire anche se la copia risponde peggio?",
       "forceUnsure": "Unire anche senza misure affidabili?",
       "forceHint": "Le stesse modifiche vanno in produzione senza fermarsi alla misura. Puoi sempre annullare.",
-      "dismiss": "Chiudi"
+      "dismiss": "Chiudi",
+      "slower": "Unione fermata: la copia è più lenta",
+      "slowerHint": "La produzione non è cambiata. Se lì c’è ancora un sito quasi vuoto è normale: scegli «Unisci comunque». Altrimenti rendi più veloce la copia e riprova.",
+      "heavier": "Unione fermata: la copia consuma di più",
+      "heavierHint": "La produzione non è cambiata. La copia fa più query al database o usa più memoria. Se te lo aspetti, scegli «Unisci comunque»."
     },
     "undo": {
       "action": "Annulla l’unione",
@@ -731,6 +738,11 @@
       "action": "Elimina la copia",
       "title": "Eliminare «{copy}»?",
       "hint": "File, database e indirizzo della copia vengono eliminati. La produzione non cambia. Se avevi unito questa copia alla produzione, quell’unione non si potrà più annullare."
+    },
+    "blocked": {
+      "slower": "La pagina {path} impiega {copy} nella copia e {production} in produzione.",
+      "status": "La pagina {path} risponde {copy} nella copia e {production} in produzione.",
+      "errors": "La pagina {path} dà errore nella copia."
     }
   },
   "guard": {

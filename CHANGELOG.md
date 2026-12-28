@@ -7,6 +7,17 @@ nothing else.
 Entries say what a person running the panel will notice. The reasons and the measurements are in
 the commits.
 
+## v1.3.0
+
+- **a merge can take a slower copy from the start**: a finished site is always slower than the nearly
+  empty one it replaces, so the merge had to be stopped once before you could choose Merge anyway. The
+  merge window now has a box for it. A page of the copy that gives errors stops the merge all the same.
+- **a stopped merge says why in plain words**: which page is slower and by how much, or which one gives
+  errors, on the page and in the alert's email.
+- the notice of a task that failed gives the reason in your language, no longer in English.
+- **no more false PHP alerts**: a site whose PHP was reloading for an instant, as after a panel update,
+  was reported as failed.
+
 ## v1.2.1
 
 - **a merge takes as many database tables as the site has**: it stopped at 50, fewer than a WordPress

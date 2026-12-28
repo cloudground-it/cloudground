@@ -139,6 +139,8 @@ func TestStateOf(t *testing.T) {
 	}{
 		{"active", "enabled", "running"},
 		{"active", "disabled", "running"},
+		{"reloading", "enabled", "running"},
+		{"activating", "enabled", "stopped"},
 		{"failed", "enabled", "failed"},
 		{"inactive", "disabled", "disabled"},
 		{"inactive", "", "disabled"},
@@ -199,10 +201,16 @@ func TestSitePHPRow(t *testing.T) {
 	if ops := f.sd.Ops(); len(ops) != 0 {
 		t.Fatalf("a read changed systemd: %v", ops)
 	}
+	// A site's PHP that reloads is up: it raised an alert (seen 2026-12-28).
+	f.sd.SetUnit(host.UnitProps{Name: "cloudground-php-cg-site-9", ActiveState: "reloading"})
+	if php := rows(t, f)["site-php"]; php.State != "running" || !php.Active || php.Detail != "2 running" {
+		t.Fatalf("site-php while a site reloads = %+v", php)
+	}
+	f.sd.SetUnit(host.UnitProps{Name: "cloudground-php-cg-site-9", ActiveState: "active"})
 	f.sd.SetUnit(host.UnitProps{Name: "cloudground-php-cg-site-2", ActiveState: "failed"})
 	f.sd.SetUnit(host.UnitProps{Name: "nginx", ActiveState: "failed"}) // not a site
 	php := rows(t, f)["site-php"]
-	if php.State != "failed" || php.Active || php.Detail != "1 running, 1 not running: cg-site-2 failed" {
+	if php.State != "failed" || php.Active || php.Detail != "2 running, 1 not running: cg-site-2 failed" {
 		t.Fatalf("site-php = %+v", php)
 	}
 }

@@ -66,7 +66,7 @@ func (o *Ops) RestartService(ctx context.Context, p rpc.ServiceParams) (map[stri
 		if !p.Exists() {
 			return nil, agentrpc.Conflict("%s is not installed on this server", m.name)
 		}
-		if p.ActiveState != "active" && p.UnitFileState == "disabled" {
+		if !p.Up() && p.UnitFileState == "disabled" {
 			return nil, agentrpc.Conflict("%s is switched off on this server; a restart would start it", m.name)
 		}
 		// Past the adapter's default ceiling (2 minutes) on purpose.
@@ -96,7 +96,7 @@ func (o *Ops) ServiceStatus(ctx context.Context) (rpc.ServiceStatusResult, error
 		row := rpc.ServiceInfo{
 			Name:    m.name,
 			Unit:    m.unit,
-			Active:  p.ActiveState == "active",
+			Active:  p.Up(),
 			Enabled: p.UnitFileState == "enabled",
 			Detail:  p.ActiveState,
 		}
@@ -121,7 +121,7 @@ func (o *Ops) ServiceStatus(ctx context.Context) (rpc.ServiceStatusResult, error
 // stateOf tells a service switched off on purpose from one that should run.
 func stateOf(p host.UnitProps) string {
 	switch {
-	case p.ActiveState == "active":
+	case p.Up():
 		return "running"
 	case p.ActiveState == "failed":
 		return "failed"
@@ -143,7 +143,7 @@ func (o *Ops) sitePHP(ctx context.Context) (rpc.ServiceInfo, error) {
 	for _, u := range units {
 		switch {
 		case u.LoadState == "not-found":
-		case u.ActiveState == "active":
+		case u.Up():
 			up++
 		default:
 			user := strings.TrimSuffix(strings.TrimPrefix(u.Name, "cloudground-php-"), ".service")

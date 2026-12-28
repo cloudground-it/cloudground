@@ -20,10 +20,12 @@ const stateOf = (i: number): 'done' | 'now' | 'next' | 'stopped' => {
 }
 const word = { done: 'text-cg-ok', now: 'text-cg-blue', next: 'text-muted', stopped: 'text-cg-err' }
 const report = ref(false)
+const shown = (p: BlockedPage, n: number) => p.why === 'slower' ? `${fmtNumber(n)} ms` : String(n)
+const blocked = computed(() => mergeBlocked(props.merge.guard))
 /** Which words say how it stands: it may have failed before it touched production, or left it half merged. */
 const said = computed(() => {
   const m = props.merge
-  if (m.status === 'blocked' && m.guard?.verdict === 'inconclusive') return 'unsure'
+  if (m.status === 'blocked') return blocked.value.kind
   if (m.status !== 'failed') return m.status
   return !m.restored ? 'half' : m.stage === 'measure' || m.stage === 'save' ? 'untouched' : 'failed'
 })
@@ -44,6 +46,11 @@ const said = computed(() => {
         <span class="text-[13px]" :class="stateOf(i) === 'next' ? 'text-muted' : 'font-medium text-highlighted'">{{ t(`staging.stage.${s}`) }}<span class="sr-only">: {{ t(`staging.stageState.${stateOf(i)}`) }}</span></span>
       </li>
     </ol>
+    <ul v-if="merge.status === 'blocked' && blocked.pages.length" class="m-0 flex list-none flex-col gap-1 p-0 text-sm text-pretty text-highlighted">
+      <li v-for="p in blocked.pages" :key="p.path">
+        {{ t(`staging.blocked.${p.why}`, { path: p.path, copy: shown(p, p.copy), production: shown(p, p.production) }) }}
+      </li>
+    </ul>
     <p v-if="merge.error" class="mono m-0 text-[13px] break-words text-cg-err">
       {{ merge.error }}
     </p>

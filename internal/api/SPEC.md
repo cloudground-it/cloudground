@@ -1237,7 +1237,7 @@ something nobody looked at.
 
 #### 3.7.3 Merge (`staging_merge.go`)
 
-`POST /stagings/{copy}/merge` (manage) `{items: [{id, name, digest, leave}], tables, confirm, paths}`:
+`POST /stagings/{copy}/merge` (manage) `{items: [{id, name, digest, leave}], tables, confirm, paths, accept_slower}`:
 what a comparison listed, by its digest. Refused with 400: nothing chosen, an
 item without id or digest, more than the agent takes (`StagingMergeParams.Validate`),
 tables without production's domain in `confirm`, probe paths Guard does not take.
@@ -1249,7 +1249,7 @@ each begins:
 
 | Step | What | A failure or a cancel |
 | --- | --- | --- |
-| `measure` | Safe Push's comparison (§4.4) of the whole copy with production. Any verdict but `pass` stops the merge: `blocked`, with the report | production untouched: `failed` |
+| `measure` | Safe Push's comparison (§4.4) of the whole copy with production. Any verdict but `pass` stops the merge (but see **Slower** and **Forced**): `blocked`, with the report | production untouched: `failed` |
 | `save` | a new release number when there is code, recorded `building`; the agent's `PrepareStagingMerge` | the release `failed`, what was prepared dropped: `failed` |
 | `files` | the live release recorded as the way back, `PromoteRelease`, `verifying` | put back |
 | `media` | `ApplyStagingMerge`, part `media` | put back |
@@ -1279,6 +1279,17 @@ not run again (canceled in the queue, or three times interrupted) settles the
 merge without the agent: `failed`, and not `restored` when it had got past
 `save`. A merge or an undo at work that no job is at work on (its record could not be
 written as the job ended) is settled the same way, at start and by `staging.sweep`.
+
+**Blocked**: the job fails with the reason in plain words and a key, for the task and
+the alert's email: pages that fail or answer differently (`broken` of the report),
+a server too busy to measure, pages slower (each with production's median time and the
+copy's), or more queries or memory. Guard's own reasons are lines of the job's log.
+
+**Slower** (`accept_slower`): the merge goes on when the copy is slower, heavier or could
+not be measured well, and stops only for a page in the report's `broken`. It is for
+what is always slower than production, like a finished site over an empty WordPress:
+without it that merge had to be stopped once before it could be forced. Production is
+verified as after any merge.
 
 **Forced**: `POST …/merges/{merge}/force` (manage) asks for a `blocked` merge again (409
 for any other), as a new merge with the same plan that goes on whatever the

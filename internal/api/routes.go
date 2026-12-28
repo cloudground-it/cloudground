@@ -333,7 +333,7 @@ func (s *Server) routeTable() []route {
 		{Method: get, Path: "/api/sites/{id}/stagings/{copy}/merges", Policy: policySignedIn, Load: loadCopy, Handle: s.handleListMerges,
 			Section: secReleases, Doc: "the latest merges of the copy into production: `status`, the `stage` it is at among its `stages`, the `guard` report, why it failed, and whether it can be undone (`undo`: `yes`, `newer`, `expired` or `no`)"},
 		{Method: post, Path: "/api/sites/{id}/stagings/{copy}/merge", Policy: policyManage, Load: loadCopy, MaxBody: mergeBody, Handle: s.handleMergeCopy,
-			Section: secReleases, Doc: "merge the chosen `items` (each the `id` and `digest` a comparison gave, and the files to `leave`) and `tables` into production, if its measurements on `paths` pass; `confirm` is production's domain when there are tables. Production is checked afterwards and put back if it got worse"},
+			Section: secReleases, Doc: "merge the chosen `items` (each the `id` and `digest` a comparison gave, and the files to `leave`) and `tables` into production, if its measurements on `paths` pass (with `accept_slower`, also when the copy is only slower or heavier); `confirm` is production's domain when there are tables. Production is checked afterwards and put back if it got worse"},
 		{Method: post, Path: "/api/sites/{id}/stagings/{copy}/merges/{merge}/force", Policy: policyManage, Load: loadCopy, Handle: s.handleForceMerge,
 			Section: secReleases, Doc: "ask again for a merge its measurements stopped, whatever they say this time; 409 for any other"},
 		{Method: post, Path: "/api/sites/{id}/stagings/{copy}/merges/{merge}/undo", Policy: policyManage, Load: loadCopy, Handle: s.handleUndoMerge,

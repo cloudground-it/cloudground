@@ -1,4 +1,4 @@
-import type { StagingCompare, StagingItem } from '~/types'
+import type { GuardReport, GuardSample, StagingCompare, StagingItem } from '~/types'
 
 /** A copy's address label: lower case, digits and hyphens, at most 30. */
 export function stagingSlug(name: string): string {
@@ -116,4 +116,29 @@ export function diffHunks(lines: DiffLine[], around = 3): (DiffLine | null)[] {
     else if (i === 0 || keep[i - 1]) out.push(null)
   })
   return out
+}
+
+/** A page that stopped a merge: its status, or its time in milliseconds, on each side. */
+export interface BlockedPage { path: string, why: 'status' | 'errors' | 'slower', copy: number, production: number }
+
+/**
+ * Why its measurements stopped a merge, and the pages that did. Pages that
+ * answer wrong come alone: they are what has to be fixed.
+ */
+export function mergeBlocked(g?: GuardReport): { kind: 'blocked' | 'unsure' | 'slower' | 'heavier', pages: BlockedPage[] } {
+  if (!g) return { kind: 'blocked', pages: [] }
+  const at = (list: GuardSample[] | undefined, path: string) => list?.find(s => s.path === path)
+  const wrong = (g.broken ?? []).map((path): BlockedPage => {
+    const [now, was] = [at(g.candidate, path)?.status, at(g.baseline, path)?.status]
+    return { path, why: now && was && now !== was ? 'status' : 'errors', copy: now ?? 0, production: was ?? 0 }
+  })
+  if (wrong.length) return { kind: 'blocked', pages: wrong }
+  if (g.verdict === 'inconclusive') return { kind: 'unsure', pages: [] }
+  const ms = (s?: GuardSample) => Math.round(s?.p50_ms ?? 0)
+  const slow = (g.paths ?? [])
+    .filter(p => p.median_ratio > 1 + (g.thresholds?.max_slowdown_pct ?? 10) / 100 && p.median_delta_ms >= (g.thresholds?.min_slowdown_ms ?? 25))
+    .map((p): BlockedPage => ({ path: p.path, why: 'slower', copy: ms(at(g.candidate, p.path)), production: ms(at(g.baseline, p.path)) }))
+  if (slow.length) return { kind: 'slower', pages: slow }
+  // A report from before v1.3.0 does not name the pages that answer wrong.
+  return { kind: g.broken || g.paths?.length ? 'heavier' : 'blocked', pages: [] }
 }

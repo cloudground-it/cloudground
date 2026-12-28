@@ -67,11 +67,14 @@ type mergeRequest struct {
 	Confirm string   `json:"confirm"`
 	// Paths are the pages measured and checked.
 	Paths []string `json:"paths"`
+	// AcceptSlower lets in a copy that is only slower or heavier than
+	// production: a finished site over an empty one always is.
+	AcceptSlower bool `json:"accept_slower"`
 }
 
 // plan is the merge asked for, or why it is refused.
 func (req mergeRequest) plan(prod state.Site) (state.MergePlan, error) {
-	p := state.MergePlan{Items: req.Items, Tables: req.Tables, Paths: req.Paths}
+	p := state.MergePlan{Items: req.Items, Tables: req.Tables, Paths: req.Paths, Slower: req.AcceptSlower}
 	if len(p.Items) == 0 && len(p.Tables) == 0 {
 		return p, refuse(probInvalid, "select something to merge")
 	}
@@ -152,7 +155,14 @@ func (st stagingService) Merge(actor string, prod, stg state.Site, p state.Merge
 		srv.endMerge(m.ID, state.MergeFailed, err)
 		return m, jobs.Task{}, queueFailure{err}
 	}
-	srv.audit(actor, "staging.merge", prod.Domain, fmt.Sprintf("%s: %d items, %d tables", stg.Domain, len(p.Items), len(p.Tables)))
+	detail := fmt.Sprintf("%s: %d items, %d tables", stg.Domain, len(p.Items), len(p.Tables))
+	switch {
+	case p.Force:
+		detail += ", whatever the measurements"
+	case p.Slower:
+		detail += ", even if slower"
+	}
+	srv.audit(actor, "staging.merge", prod.Domain, detail)
 	return m, task, nil
 }
 
@@ -476,8 +486,8 @@ func (mr *mergeRun) push(sites ...state.Site) (*safePush, error) {
 }
 
 // measure compares the copy with production. The whole copy is measured, a
-// superset of what goes in. A merge someone forced goes on whatever the
-// verdict: the measurements are then what production is checked against.
+// superset of what goes in. The measurements are what production is checked
+// against, also when they do not stop the merge (goesIn).
 func (mr *mergeRun) measure(ctx context.Context) error {
 	if err := checkpoint(ctx, mr.progress, "the comparison"); err != nil {
 		return err
@@ -497,12 +507,60 @@ func (mr *mergeRun) measure(ctx context.Context) error {
 	if err := mr.note(func(m *state.StagingMerge) { m.GuardJSON = string(b) }); err != nil {
 		return err
 	}
-	if report.Verdict != guard.VerdictPass && !mr.m.Plan.Force {
+	if !goesIn(mr.m.Plan, report) {
 		mr.s.endMerge(mr.m.ID, state.MergeBlocked, nil)
-		return fmt.Errorf("%w: %w", errMergeRefused, sp.refused(report))
+		sp.tell(report)
+		return fmt.Errorf("%w: %w", errMergeRefused, whyBlocked(report))
 	}
 	mr.progress(30, "Guard verdict: "+string(report.Verdict))
 	return checkpoint(ctx, mr.progress, "setting aside what the merge replaces")
+}
+
+// goesIn says whether the measurements let the merge p in: they pass, p is
+// forced whatever they say, or p takes a slower copy and every page of it
+// answers as production's does.
+func goesIn(p state.MergePlan, r guard.Report) bool {
+	return r.Verdict == guard.VerdictPass || p.Force || p.Slower && len(r.Broken) == 0
+}
+
+// whyBlocked is the reason a merge stopped at its measurements, in words the
+// alert's email can carry. The job's log has Guard's own.
+func whyBlocked(r guard.Report) error {
+	switch {
+	case len(r.Broken) > 0:
+		pages := strings.Join(r.Broken, ", ")
+		return &mergeError{key: "staging.blockedBroken", args: []string{pages}, msg: "these pages of the copy fail or answer differently from production: " + pages}
+	case r.Verdict == guard.VerdictInconclusive:
+		return &mergeError{key: "staging.blockedUnsure", msg: "the server was too busy to measure the copy"}
+	}
+	pages := slowPages(r)
+	if pages == "" {
+		return &mergeError{key: "staging.blockedHeavier", msg: "the copy uses more queries or memory than production"}
+	}
+	return &mergeError{key: "staging.blockedSlower", args: []string{pages}, msg: "the copy is slower than production: " + pages}
+}
+
+// slowPages lists the pages slower than r's thresholds allow, each with
+// production's median time and the copy's.
+func slowPages(r guard.Report) string {
+	var out []string
+	for _, p := range r.Paths {
+		if p.MedianRatio <= 1+r.Thresholds.MaxSlowdownPct/100 || p.MedianDeltaMs < r.Thresholds.MinSlowdownMs {
+			continue
+		}
+		before, _ := sampleOf(r.Baseline, p.Path)
+		now, _ := sampleOf(r.Candidate, p.Path)
+		out = append(out, fmt.Sprintf("%s %.0f → %.0f ms", p.Path, before.P50Millis, now.P50Millis))
+	}
+	return strings.Join(out, ", ")
+}
+
+func sampleOf(list []guard.Sample, path string) (guard.Sample, bool) {
+	i := slices.IndexFunc(list, func(s guard.Sample) bool { return s.Path == path })
+	if i < 0 {
+		return guard.Sample{}, false
+	}
+	return list[i], true
 }
 
 func (mr *mergeRun) params() rpc.StagingMergeParams {
@@ -674,17 +732,10 @@ func (mr *mergeRun) check(ctx context.Context) (guard.Report, error) {
 // acceptedSamples is before's baseline, with the copy's sample of each page
 // that live production answers as the copy did.
 func acceptedSamples(before, live guard.Report) []guard.Sample {
-	at := func(list []guard.Sample, path string) (guard.Sample, bool) {
-		i := slices.IndexFunc(list, func(s guard.Sample) bool { return s.Path == path })
-		if i < 0 {
-			return guard.Sample{}, false
-		}
-		return list[i], true
-	}
 	out := slices.Clone(before.Baseline)
 	for i, b := range out {
-		now, seen := at(live.Candidate, b.Path)
-		onCopy, measured := at(before.Candidate, b.Path)
+		now, seen := sampleOf(live.Candidate, b.Path)
+		onCopy, measured := sampleOf(before.Candidate, b.Path)
 		if seen && measured && now.Status == onCopy.Status {
 			out[i] = onCopy
 		}

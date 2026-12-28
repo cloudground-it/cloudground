@@ -71,16 +71,17 @@ watch(sitesVersion, loadSites)
 // A task that ends says so, wherever one is on the panel.
 const toast = useToast()
 const { label: taskLabel } = useTaskNames()
-events.on((ev) => {
+events.on(async (ev) => {
   if (ev.type !== 'task.finished') return
-  const d = (ev.data ?? {}) as { kind?: string, status?: string, job_status?: string, error?: string }
+  const d = (ev.data ?? {}) as { id?: number, kind?: string, status?: string, job_status?: string, error?: string }
   const kind = taskLabel(d.kind ?? '')
   const domain = ev.site_id ? sites.value?.find(s => s.id === ev.site_id)?.domain : undefined
   if (d.job_status === 'canceled') {
     // Asked for: neither a failure nor a success.
     toast.add({ title: t('tasks.toastCanceled', { kind }), description: domain, color: 'neutral', icon: 'i-cg-info' })
   } else if (d.status === 'failed') {
-    toast.add({ title: t('tasks.toastFailed', { kind }), description: [domain, d.error].filter(Boolean).join(' · '), color: 'error', icon: 'i-cg-alert-circle' })
+    const error = await taskError(api, d.id, d.error)
+    toast.add({ title: t('tasks.toastFailed', { kind }), description: [domain, error].filter(Boolean).join(' · '), color: 'error', icon: 'i-cg-alert-circle' })
   } else {
     toast.add({ title: t('tasks.toastSucceeded', { kind }), description: domain, color: 'success', icon: 'i-cg-check-circle' })
   }

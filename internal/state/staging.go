@@ -110,10 +110,12 @@ type MergeItem struct {
 
 // MergePlan is what was asked for, and never changes.
 type MergePlan struct {
-	Items  []MergeItem  `json:"items"`
-	Tables []string     `json:"tables"`
-	Paths  []string     `json:"paths"`
-	Force  bool         `json:"force,omitempty"`
+	Items  []MergeItem `json:"items"`
+	Tables []string    `json:"tables"`
+	Paths  []string    `json:"paths"`
+	Force  bool        `json:"force,omitempty"`
+	// Slower: a copy that is only slower or heavier does not stop it.
+	Slower bool         `json:"slower,omitempty"`
 	Stages []MergeStage `json:"stages"`
 }
 

@@ -236,7 +236,7 @@ Events, published only for non-quiet jobs, with the job's site:
 | --- | --- | --- |
 | `task.created` | enqueued | the task view without `log` |
 | `task.progress` | started (progress as it stands, empty message) and each `Progress` | `{id, kind, status, progress, message}` |
-| `task.finished` | after the store has the terminal row | `{id, kind, status, job_status, progress, error}`; the UI shows a canceled task as a neutral toast, not a failure |
+| `task.finished` | after the store has the terminal row | `{id, kind, status, job_status, progress, error}`; the UI shows a canceled task as a neutral toast, not a failure, and reads a failed one again for its error in the reader's language |
 
 A job resumed by a drain publishes nothing (it is `queued` again and the
 browser's stream is about to end); a job canceled while queued publishes
