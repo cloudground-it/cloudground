@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { defaultChoices, diffHunks, lineDiff, stagingDomain, stagingPlan, stagingSlug } from '../app/utils/staging.ts'
+import { defaultChoices, diffHunks, lineDiff, mergeBlocked, stagingDomain, stagingPlan, stagingSlug } from '../app/utils/staging.ts'
 
 test('a copy\'s name gives its address', () => {
   assert.equal(stagingSlug('  Più veloce! Test 2 '), 'piu-veloce-test-2')
@@ -31,6 +31,22 @@ test('what a merge takes: the copy\'s changes, decided conflicts, nothing of pro
   assert.deepEqual([p.items.map(i => i.id), p.files, p.undecided.length], [['plugin', 'media'], 1, 0])
   p = stagingPlan(cmp, { ...choices, plugin: 'production' }, {})
   assert.deepEqual(p.items.map(i => i.id), ['theme', 'media'])
+})
+
+test('a stopped merge says which pages, and why', () => {
+  const slow = {
+    verdict: 'block', measured_at: '', thresholds: { max_slowdown_pct: 10, min_slowdown_ms: 25 },
+    baseline: [{ path: '/', p50_ms: 58.8, status: 200 }, { path: '/shop/', p50_ms: 80, status: 200 }],
+    candidate: [{ path: '/', p50_ms: 219.8, status: 200 }, { path: '/shop/', p50_ms: 84, status: 500 }],
+    paths: [{ path: '/', median_ratio: 3.74, median_delta_ms: 160 }, { path: '/shop/', median_ratio: 1.05, median_delta_ms: 4 }]
+  }
+  assert.deepEqual(mergeBlocked(slow), { kind: 'slower', pages: [{ path: '/', why: 'slower', copy: 220, production: 59 }] })
+  // What answers wrong comes before what is slow.
+  assert.deepEqual(mergeBlocked({ ...slow, broken: ['/shop/', '/'] }).pages.map(p => [p.path, p.why, p.copy]), [['/shop/', 'status', 500], ['/', 'errors', 200]])
+  assert.equal(mergeBlocked({ ...slow, broken: ['/shop/'] }).kind, 'blocked')
+  assert.deepEqual(mergeBlocked({ ...slow, verdict: 'inconclusive' }), { kind: 'unsure', pages: [] })
+  assert.deepEqual(mergeBlocked({ ...slow, paths: [slow.paths[1]] }), { kind: 'heavier', pages: [] })
+  assert.deepEqual(mergeBlocked(undefined), { kind: 'blocked', pages: [] })
 })
 
 test('the line diff rebuilds both texts', () => {

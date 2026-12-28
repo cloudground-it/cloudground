@@ -141,7 +141,7 @@ func reloadSSHD(ctx context.Context, sd SSHDReloader) error {
 			errs = append(errs, err)
 			continue
 		}
-		if p.ActiveState != "active" && p.ActiveState != "reloading" {
+		if !p.Up() {
 			continue
 		}
 		if err := sd.Reload(ctx, u); err != nil {

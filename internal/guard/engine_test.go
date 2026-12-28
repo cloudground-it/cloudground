@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -69,7 +70,7 @@ func TestSlowdownBelowTheAbsoluteFloorPasses(t *testing.T) {
 	th := DefaultThresholds()
 	th.MinSlowdownMs = 0
 	f = newFake(3, map[string]side{"prod.test": {medianMs: 20}, "stg.test": {medianMs: 30}})
-	if r := compare(f, 3, th); r.Verdict != VerdictBlock {
+	if r := compare(f, 3, th); r.Verdict != VerdictBlock || len(r.Broken) != 0 {
 		t.Fatalf("without a floor, a measured 50%% slowdown got %s", r.Verdict)
 	}
 }
@@ -96,6 +97,9 @@ func TestCandidateClientErrorBlocks(t *testing.T) {
 	if !strings.Contains(r.Reasons[0], "HTTP 404 where production answers HTTP 200") {
 		t.Fatalf("reason: %v", r.Reasons)
 	}
+	if !slices.Equal(r.Broken, []string{r.Candidate[0].Path}) {
+		t.Fatalf("broken pages: %v", r.Broken)
+	}
 }
 
 // The same 4xx on both sides is the page's answer, not an error.
@@ -109,7 +113,7 @@ func TestSameClientErrorOnBothSidesIsNotAnError(t *testing.T) {
 
 func TestServerErrorsBlock(t *testing.T) {
 	f := newFake(8, map[string]side{"prod.test": {medianMs: 300}, "stg.test": {medianMs: 300, status: 503}})
-	if r := compare(f, 8, DefaultThresholds()); r.Verdict != VerdictBlock {
+	if r := compare(f, 8, DefaultThresholds()); r.Verdict != VerdictBlock || len(r.Broken) != 1 {
 		t.Fatalf("a candidate answering 503 got %s", r.Verdict)
 	}
 }
@@ -278,7 +282,7 @@ func TestMeasureThenVerify(t *testing.T) {
 	}
 	broken := newFake(17, map[string]side{"prod.test": {medianMs: 300, status: 500}})
 	e.Client = broken.client()
-	if r, _ := e.Verify(contextT(), prod, before, []string{"/"}, DefaultThresholds()); r.Verdict != VerdictBlock {
+	if r, _ := e.Verify(contextT(), prod, before, []string{"/"}, DefaultThresholds()); r.Verdict != VerdictBlock || len(r.Broken) != 1 {
 		t.Fatalf("after a break: %s %v", r.Verdict, r.Reasons)
 	}
 }

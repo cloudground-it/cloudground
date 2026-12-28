@@ -215,6 +215,75 @@ func TestMergeStoppedByGuardCanBeForced(t *testing.T) {
 	b.post(fmt.Sprintf("/merges/%d/force", forced.ID), nil, http.StatusConflict)
 }
 
+// A copy that is only slower stops the merge, in words anyone can read,
+// unless the merge was asked to take it; one that answers wrong always does.
+func TestMergeOfASlowerCopy(t *testing.T) {
+	b := newMergeBench(t)
+	slower := guard.Report{Verdict: guard.VerdictBlock, Reasons: []string{"BLOCK: /: candidate render time 374% of production"},
+		Baseline: []guard.Sample{{Path: "/", Status: 200, P50Millis: 58.8}}, Candidate: []guard.Sample{{Path: "/", Status: 200, P50Millis: 219.8}},
+		Paths:      []guard.PathComparison{{Path: "/", MedianRatio: 3.74, MedianDeltaMs: 160}, {Path: "/shop/", MedianRatio: 1.02, MedianDeltaMs: 2}},
+		Thresholds: guard.DefaultThresholds()}
+	b.guard.compare = slower
+	j, m := b.run("/merge", b.everything())
+	if m.Status != state.MergeBlocked || j.ErrorKey != "staging.blockedSlower" || strings.Join(j.ErrorArgs, "|") != "/ 59 → 220 ms" {
+		t.Fatalf("a slower copy = %+v, job error %q %q", m, j.ErrorKey, j.ErrorArgs)
+	}
+	if got := b.steps(); got != "" {
+		t.Fatalf("a blocked merge asked the agent %s", got)
+	}
+
+	ask := b.everything()
+	ask["accept_slower"] = true
+	if j, m = b.run("/merge", ask); j.Status != state.JobSucceeded || m.Status != state.MergeDone || m.Guard == nil {
+		t.Fatalf("accepted = %s %q, %+v", j.Status, j.Error, m)
+	}
+	if got := b.steps(); got != wholeMerge {
+		t.Fatalf("the agent was asked %s", got)
+	}
+
+	// Production is checked as after any merge.
+	b.guard.verify = guard.Report{Verdict: guard.VerdictBlock, Reasons: []string{"/ now fails"}}
+	if j, m = b.run("/merge", ask); m.Status != state.MergeFailed || !m.Restored || j.ErrorKey != "staging.regressed" {
+		t.Fatalf("a slower merge that broke production = %+v", m)
+	}
+	b.steps()
+
+	b.guard.compare.Broken = []string{"/shop/"}
+	if j, m = b.run("/merge", ask); m.Status != state.MergeBlocked || j.ErrorKey != "staging.blockedBroken" || strings.Join(j.ErrorArgs, "|") != "/shop/" {
+		t.Fatalf("a broken copy = %+v, job error %q %q", m, j.ErrorKey, j.ErrorArgs)
+	}
+	if got := b.steps(); got != "" {
+		t.Fatalf("a broken copy got to the agent: %s", got)
+	}
+}
+
+func TestWhatLetsAMergeIn(t *testing.T) {
+	pass, warn := guard.Report{Verdict: guard.VerdictPass}, guard.Report{Verdict: guard.VerdictWarn}
+	unsure := guard.Report{Verdict: guard.VerdictInconclusive}
+	slow := guard.Report{Verdict: guard.VerdictBlock}
+	broken := guard.Report{Verdict: guard.VerdictBlock, Broken: []string{"/"}}
+	for _, c := range []struct {
+		name string
+		plan state.MergePlan
+		want [5]bool // pass, warn, unsure, slow, broken
+	}{
+		{"plain", state.MergePlan{}, [5]bool{true}},
+		{"slower", state.MergePlan{Slower: true}, [5]bool{true, true, true, true, false}},
+		{"forced", state.MergePlan{Force: true}, [5]bool{true, true, true, true, true}},
+	} {
+		for i, r := range []guard.Report{pass, warn, unsure, slow, broken} {
+			if got := goesIn(c.plan, r); got != c.want[i] {
+				t.Errorf("%s: a %s report (broken %v) goes in = %v", c.name, r.Verdict, r.Broken, got)
+			}
+		}
+	}
+	for want, r := range map[string]guard.Report{"staging.blockedUnsure": unsure, "staging.blockedHeavier": slow, "staging.blockedBroken": broken} {
+		if key, _ := state.ErrorKeyOf(whyBlocked(r)); key != want {
+			t.Errorf("reason = %s, want %s", key, want)
+		}
+	}
+}
+
 func TestMergeThatBreaksProductionIsPutBack(t *testing.T) {
 	b := newMergeBench(t)
 	b.guard.verify = guard.Report{Verdict: guard.VerdictBlock, Reasons: []string{"/ now fails"}}

@@ -143,7 +143,8 @@ The verdict is the worst over all paths: block > inconclusive > warn > pass.
 Each finding adds a reason prefixed `BLOCK: `, `INCONCLUSIVE: ` or `WARN: `.
 The report carries per path a `Sample` for each side (requests, errors as
 defined in §4.2, p50/p95 of the time used, median queries, peak memory, most
-common status) and a `PathComparison` (§4.3). Its JSON is stored on the
+common status) and a `PathComparison` (§4.3). `broken` lists the paths a rule of
+§4.2 (or of §6) stopped: they answer wrong, whatever their speed. Its JSON is stored on the
 deployment record and shown by the UI (`ui/app/types` `GuardReport`).
 
 The caller (the safe-push) promotes on pass; on warn or inconclusive only

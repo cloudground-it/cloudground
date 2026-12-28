@@ -633,7 +633,10 @@
       "tables": "The tables you picked replace production’s, including anything written there since {date}.",
       "tablesNoBase": "The tables you picked replace production’s, including anything written there since the copy was made.",
       "action": "Merge into production",
-      "started": "Merge started"
+      "started": "Merge started",
+      "measuresSlower": "First it measures the pages. It stops only if a page of the copy fails, and production stays as it is.",
+      "slower": "Merge even if the site gets slower",
+      "slowerHint": "For example when production is still a nearly empty site. If a page of the copy fails, it stops all the same."
     },
     "group": {
       "core": "WordPress",
@@ -662,7 +665,7 @@
       "done": "Merged into {domain}",
       "doneHint": "The changes from “{copy}” are in production.",
       "blocked": "Merge stopped: the copy does worse",
-      "blockedHint": "Production hasn’t changed. Look at the measurements, fix the copy and try again.",
+      "blockedHint": "Production hasn’t changed. Fix the copy and try again.",
       "unsure": "Merge stopped: the measurements aren’t reliable",
       "unsureHint": "Production hasn’t changed. The server was too busy to measure properly. Try again later.",
       "untouchedHint": "Production hasn’t changed.",
@@ -678,7 +681,11 @@
       "forceTitle": "Merge even though the copy does worse?",
       "forceUnsure": "Merge without reliable measurements?",
       "forceHint": "The same changes go to production without stopping at the measurement. You can still undo it.",
-      "dismiss": "Close"
+      "dismiss": "Close",
+      "slower": "Merge stopped: the copy is slower",
+      "slowerHint": "Production hasn’t changed. If it’s still a nearly empty site this is normal: choose “Merge anyway”. Otherwise make the copy faster and try again.",
+      "heavier": "Merge stopped: the copy uses more resources",
+      "heavierHint": "Production hasn’t changed. The copy makes more database queries or uses more memory. If that’s expected, choose “Merge anyway”."
     },
     "undo": {
       "action": "Undo merge",
@@ -731,6 +738,11 @@
       "action": "Delete copy",
       "title": "Delete “{copy}”?",
       "hint": "The copy’s files, database and address are deleted. Production doesn’t change. If you merged this copy into production, you can no longer undo that merge."
+    },
+    "blocked": {
+      "slower": "Page {path} takes {copy} on the copy and {production} in production.",
+      "status": "Page {path} answers {copy} on the copy and {production} in production.",
+      "errors": "Page {path} fails on the copy."
     }
   },
   "guard": {

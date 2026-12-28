@@ -182,12 +182,12 @@ func (e *Engine) Measure(ctx context.Context, ep Endpoint, paths []string) ([]Sa
 
 func judgeLive(rep *Report, b, l Sample, t Thresholds) {
 	if b.Status != 0 && l.Status != 0 && b.Status != l.Status {
-		rep.raise(VerdictBlock, "%s: production now answers HTTP %d (was HTTP %d)", l.Path, l.Status, b.Status)
+		rep.breaks(l.Path, "production now answers HTTP %d (was HTTP %d)", l.Status, b.Status)
 		return
 	}
 	le, be := share(l.Errors, l.Requests), share(b.Errors, b.Requests)
 	if t.MaxErrorRatePct > 0 && le > be && le > t.MaxErrorRatePct {
-		rep.raise(VerdictBlock, "%s: error rate %.1f%% after promotion (baseline %.1f%%)", l.Path, le, be)
+		rep.breaks(l.Path, "error rate %.1f%% after promotion (baseline %.1f%%)", le, be)
 	}
 }
 
@@ -228,11 +228,11 @@ func judgeRounds(rep *Report, path string, rounds []round, t Thresholds, rng *ra
 	cs := summarise(path, cand, candErr, serverTimed)
 
 	if answered > 0 && share(differ, answered) > maxStatusMismatchPct {
-		rep.raise(VerdictBlock, "%s: candidate answers HTTP %d where production answers HTTP %d", path, cs.Status, bs.Status)
+		rep.breaks(path, "candidate answers HTTP %d where production answers HTTP %d", cs.Status, bs.Status)
 		return bs, cs, nil
 	}
 	if ce, be := share(cs.Errors, cs.Requests), share(bs.Errors, bs.Requests); t.MaxErrorRatePct > 0 && ce > be && ce > t.MaxErrorRatePct {
-		rep.raise(VerdictBlock, "%s: error rate %.1f%% (baseline %.1f%%)", path, ce, be)
+		rep.breaks(path, "error rate %.1f%% (baseline %.1f%%)", ce, be)
 		return bs, cs, nil
 	}
 

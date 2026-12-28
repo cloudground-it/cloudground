@@ -85,17 +85,26 @@ type PathComparison struct {
 
 // Report is a comparison's or a check's outcome, stored on the deployment.
 type Report struct {
-	Verdict    Verdict          `json:"verdict"`
-	Reasons    []string         `json:"reasons,omitempty"`
-	Baseline   []Sample         `json:"baseline"`
-	Candidate  []Sample         `json:"candidate"`
-	Paths      []PathComparison `json:"paths,omitempty"`
-	Thresholds Thresholds       `json:"thresholds"`
-	MeasuredAt time.Time        `json:"measured_at"`
+	Verdict   Verdict          `json:"verdict"`
+	Reasons   []string         `json:"reasons,omitempty"`
+	Baseline  []Sample         `json:"baseline"`
+	Candidate []Sample         `json:"candidate"`
+	Paths     []PathComparison `json:"paths,omitempty"`
+	// Broken are the paths that answer with errors, or with another status
+	// than production: what no speed makes up for.
+	Broken     []string   `json:"broken,omitempty"`
+	Thresholds Thresholds `json:"thresholds"`
+	MeasuredAt time.Time  `json:"measured_at"`
 }
 
 func newReport(t Thresholds) Report {
 	return Report{Verdict: VerdictPass, Thresholds: t, MeasuredAt: time.Now().UTC()}
+}
+
+// breaks records a path that answers wrong: it always blocks.
+func (r *Report) breaks(path, format string, args ...any) {
+	r.Broken = append(r.Broken, path)
+	r.raise(VerdictBlock, "%s: "+format, append([]any{path}, args...)...)
 }
 
 // raise records a finding and keeps the worse of the two verdicts.

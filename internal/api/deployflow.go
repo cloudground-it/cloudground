@@ -434,11 +434,16 @@ func (sp *safePush) compare(ctx context.Context) (guard.Report, error) {
 	return report, nil
 }
 
-// refused logs why the comparison stops the push and is the job's error.
-func (sp *safePush) refused(report guard.Report) error {
+// tell logs what the comparison found.
+func (sp *safePush) tell(report guard.Report) {
 	for _, reason := range report.Reasons {
 		sp.progress(60, reason)
 	}
+}
+
+// refused logs why the comparison stops the push and is the job's error.
+func (sp *safePush) refused(report guard.Report) error {
+	sp.tell(report)
 	if report.Verdict == guard.VerdictInconclusive {
 		return errors.New("performance guard: inconclusive, the server was not stable enough to measure — promotion refused (retry when the box is quiet, or force to override)")
 	}

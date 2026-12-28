@@ -24,8 +24,8 @@ Result: `rpc.SystemStatusResult`.
 - `CPUHeadroomPct = clamp(100 - load1*100/cpus, 0, 100)`;
   `MemHeadroomPct = available*100/total`; `DiskHeadroomPct = free*100/total`
   (0 when the total is 0).
-- `NginxRunning`, `MariaDBRunning`, `RedisRunning`: the unit's `ActiveState`
-  is `active` (`nginx`, `mariadb`, `redis-server`), read over D-Bus.
+- `NginxRunning`, `MariaDBRunning`, `RedisRunning`: the unit runs (§2)
+  (`nginx`, `mariadb`, `redis-server`), read over D-Bus.
   A systemd that cannot be asked reports the three as false and logs a
   warning: the dashboard and the 5-minute metric sample still get the load
   numbers. (Contrast `ServiceStatus`, §2.)
@@ -50,10 +50,13 @@ only). Anything else is `invalid` and no job is started.
 switched off (`disabled`). nginx and mariadb always have their row, a missing
 unit included.
 
-- per service, from one `UnitProps` call: `Active` (ActiveState `active`),
+- a unit **runs** when its ActiveState is `active` or `reloading`: PHP and nginx
+  answer all along while they reload, and a reading taken in that moment raised
+  an alert for a site that was up;
+- per service, from one `UnitProps` call: `Active` (it runs),
   `Enabled` (UnitFileState `enabled`), `Detail` = the raw ActiveState (the e2e
   compares it with `systemctl show -p ActiveState`), `State` = `running` if
-  active, else `failed` if ActiveState is `failed`, else `disabled` if not
+  it runs, else `failed` if ActiveState is `failed`, else `disabled` if not
   enabled, else `stopped`. While running: `MemoryBytes` from MemoryCurrent
   when systemd accounts it, `Since` from ActiveEnterTimestamp.
 - `Version`: the program's own answer (`nginx -v`, `mariadbd --version`,
@@ -64,7 +67,7 @@ unit included.
   kept only successes, so a missing redis cost one fork per poll forever.
 - `site-php`: every `cloudground-php-*.service` unit. Units whose LoadState is
   `not-found` (a deleted site systemd still remembers) are skipped. `Detail` =
-  `"<n> running"`; if any other unit is not active, State `failed`, Active
+  `"<n> running"`; if any other unit does not run, State `failed`, Active
   false and `Detail` gets `", <k> not running: <user> <state>, …"`.
   **The read changes nothing**: the old code ran `reset-failed` on the
   not-found units from inside this read.

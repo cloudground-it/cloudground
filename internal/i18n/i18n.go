@@ -68,6 +68,10 @@ var catalogue = map[string]map[string]string{
 		"staging.interrupted":     "Interrotta dai riavvii del pannello prima di finire",
 		"staging.unverified":      "Non è stato possibile controllare la produzione dopo l’unione: %s",
 		"staging.regressed":       "Dopo l’unione la produzione rispondeva peggio: %s",
+		"staging.blockedBroken":   "Unione fermata, la produzione non è cambiata. Nella copia queste pagine danno errore o rispondono in modo diverso: %s",
+		"staging.blockedUnsure":   "Unione fermata, la produzione non è cambiata. Il server era troppo occupato per misurare la copia: riprova più tardi",
+		"staging.blockedSlower":   "Unione fermata, la produzione non è cambiata. La copia è più lenta: %s. Se in produzione c’è ancora un sito quasi vuoto è normale: scegli «Unisci comunque»",
+		"staging.blockedHeavier":  "Unione fermata, la produzione non è cambiata. La copia usa più query o più memoria della produzione",
 	},
 	"en": {
 		"alert.level.error":       "ERROR",
@@ -117,6 +121,10 @@ var catalogue = map[string]map[string]string{
 		"staging.interrupted":     "Interrupted by restarts of the panel before it finished",
 		"staging.unverified":      "Production could not be checked after the merge: %s",
 		"staging.regressed":       "Production answered worse after the merge: %s",
+		"staging.blockedBroken":   "The merge stopped and production has not changed. These pages of the copy fail or answer differently: %s",
+		"staging.blockedUnsure":   "The merge stopped and production has not changed. The server was too busy to measure the copy: try again later",
+		"staging.blockedSlower":   "The merge stopped and production has not changed. The copy is slower: %s. That is normal when production is still a nearly empty site: choose “Merge anyway”",
+		"staging.blockedHeavier":  "The merge stopped and production has not changed. The copy uses more queries or memory than production",
 	},
 	"fr": {
 		"alert.level.error":       "ERREUR",
@@ -166,6 +174,10 @@ var catalogue = map[string]map[string]string{
 		"staging.interrupted":     "Interrompue par des redémarrages du panneau avant la fin",
 		"staging.unverified":      "La production n’a pas pu être vérifiée après la fusion : %s",
 		"staging.regressed":       "Après la fusion, la production répondait moins bien : %s",
+		"staging.blockedBroken":   "Fusion arrêtée, la production n’a pas changé. Ces pages de la copie échouent ou répondent autrement : %s",
+		"staging.blockedUnsure":   "Fusion arrêtée, la production n’a pas changé. Le serveur était trop occupé pour mesurer la copie : réessayez plus tard",
+		"staging.blockedSlower":   "Fusion arrêtée, la production n’a pas changé. La copie est plus lente : %s. C’est normal si la production est encore un site presque vide : choisissez « Fusionner quand même »",
+		"staging.blockedHeavier":  "Fusion arrêtée, la production n’a pas changé. La copie utilise plus de requêtes ou de mémoire que la production",
 	},
 	"es": {
 		"alert.level.error":       "ERROR",
@@ -215,6 +227,10 @@ var catalogue = map[string]map[string]string{
 		"staging.interrupted":     "Interrumpida por reinicios del panel antes de terminar",
 		"staging.unverified":      "No se ha podido comprobar producción después de la fusión: %s",
 		"staging.regressed":       "Después de la fusión, producción respondía peor: %s",
+		"staging.blockedBroken":   "Fusión detenida, producción no ha cambiado. Estas páginas de la copia fallan o responden de otra manera: %s",
+		"staging.blockedUnsure":   "Fusión detenida, producción no ha cambiado. El servidor estaba demasiado ocupado para medir la copia: vuelve a intentarlo más tarde",
+		"staging.blockedSlower":   "Fusión detenida, producción no ha cambiado. La copia es más lenta: %s. Es normal si en producción todavía hay un sitio casi vacío: elige «Fusionar de todos modos»",
+		"staging.blockedHeavier":  "Fusión detenida, producción no ha cambiado. La copia usa más consultas o más memoria que producción",
 	},
 	"de": {
 		"alert.level.error":       "FEHLER",
@@ -264,6 +280,10 @@ var catalogue = map[string]map[string]string{
 		"staging.interrupted":     "Durch Neustarts des Panels vor dem Ende unterbrochen",
 		"staging.unverified":      "Die Produktion konnte nach der Übernahme nicht geprüft werden: %s",
 		"staging.regressed":       "Nach der Übernahme antwortete die Produktion schlechter: %s",
+		"staging.blockedBroken":   "Übernahme angehalten, die Produktion ist unverändert. Diese Seiten der Kopie schlagen fehl oder antworten anders: %s",
+		"staging.blockedUnsure":   "Übernahme angehalten, die Produktion ist unverändert. Der Server war zu ausgelastet, um die Kopie zu messen: Versuche es später erneut",
+		"staging.blockedSlower":   "Übernahme angehalten, die Produktion ist unverändert. Die Kopie ist langsamer: %s. Das ist normal, wenn in der Produktion noch eine fast leere Website liegt: Wähle „Trotzdem übernehmen“",
+		"staging.blockedHeavier":  "Übernahme angehalten, die Produktion ist unverändert. Die Kopie braucht mehr Abfragen oder mehr Speicher als die Produktion",
 	},
 }
 

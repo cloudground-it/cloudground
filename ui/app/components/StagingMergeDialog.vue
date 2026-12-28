@@ -1,8 +1,10 @@
 <script setup lang="ts">
 /**
  * The last look before a merge: what goes to production, what the check
- * measures, and what happens if something is wrong. Database tables replace
- * production's, so they ask for its address.
+ * measures, and what happens if something is wrong. A copy that is only
+ * slower can be taken from the start: a finished site over an empty one
+ * always is. Database tables replace production's, so they ask for its
+ * address.
  */
 import type { Site, StagingCompare, StagingCopy } from '~/types'
 
@@ -13,6 +15,7 @@ const api = useApi()
 const { busy, run } = useAction()
 
 const probePaths = ref('/')
+const slower = ref(false)
 const typed = ref('')
 const paths = () => probePaths.value.split(/[\s,]+/).map(p => p.trim()).filter(Boolean)
 const ready = computed(() => !props.tables.length || typed.value.trim() === props.site.domain)
@@ -37,6 +40,7 @@ async function merge() {
     items: props.plan.items.map(it => ({ id: it.id, name: it.name, digest: it.digest, ...(props.plan.left[it.id] ? { leave: props.plan.left[it.id] } : {}) })),
     tables: props.tables,
     paths: paths(),
+    accept_slower: slower.value,
     ...(props.tables.length ? { confirm: props.site.domain } : {})
   }
   if (await run(() => api.post(`/api/sites/${props.site.id}/stagings/${props.copy.id}/merge`, body), t('staging.merge.started'))) emit('close', true)
@@ -55,7 +59,7 @@ async function merge() {
         </ul>
         <ol class="m-0 flex list-none flex-col gap-2 p-0 text-[13px] text-pretty text-muted">
           <li class="flex items-start gap-2">
-            <UIcon name="i-cg-gauge" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />{{ t('staging.merge.measures') }}
+            <UIcon name="i-cg-gauge" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />{{ t(slower ? 'staging.merge.measuresSlower' : 'staging.merge.measures') }}
           </li>
           <li class="flex items-start gap-2">
             <UIcon name="i-cg-snapshot" class="mt-0.5 size-4 shrink-0" aria-hidden="true" />{{ t('staging.merge.saves') }}
@@ -67,6 +71,7 @@ async function merge() {
         <UFormField :label="t('staging.merge.pages')" :help="t('staging.merge.pagesHelp')">
           <UInput v-model="probePaths" class="w-full font-mono" placeholder="/ /shop/ /blog/" />
         </UFormField>
+        <UCheckbox v-model="slower" :label="t('staging.merge.slower')" :description="t('staging.merge.slowerHint')" />
         <template v-if="tables.length">
           <UAlert color="warning" variant="subtle" icon="i-cg-alert-triangle" :description="compare.tables_at ? t('staging.merge.tables', { date: fmtMoment(compare.tables_at, locale) }) : t('staging.merge.tablesNoBase')" />
           <UFormField :label="t('confirm.typeToContinue', { text: site.domain })">

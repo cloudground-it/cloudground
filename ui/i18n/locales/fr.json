@@ -633,7 +633,10 @@
       "tables": "Les tables choisies remplacent celles de la production, y compris ce qui y a été écrit depuis le {date}.",
       "tablesNoBase": "Les tables choisies remplacent celles de la production, y compris ce qui y a été écrit depuis la création de la copie.",
       "action": "Fusionner en production",
-      "started": "Fusion lancée"
+      "started": "Fusion lancée",
+      "measuresSlower": "D’abord, les pages sont mesurées : tout s’arrête seulement si une page de la copie échoue, et la production reste telle quelle.",
+      "slower": "Fusionner même si le site devient plus lent",
+      "slowerHint": "Par exemple quand la production est encore un site presque vide. Si une page de la copie échoue, tout s’arrête quand même."
     },
     "group": {
       "core": "WordPress",
@@ -662,7 +665,7 @@
       "done": "Fusion dans {domain} terminée",
       "doneHint": "Les changements de « {copy} » sont en production.",
       "blocked": "Fusion arrêtée : la copie répond moins bien",
-      "blockedHint": "La production n’a pas changé. Regardez les mesures, corrigez la copie et réessayez.",
+      "blockedHint": "La production n’a pas changé. Corrigez la copie et réessayez.",
       "unsure": "Fusion arrêtée : mesures peu fiables",
       "unsureHint": "La production n’a pas changé. Le serveur était trop occupé pour bien mesurer : réessayez plus tard.",
       "untouchedHint": "La production n’a pas changé.",
@@ -678,7 +681,11 @@
       "forceTitle": "Fusionner même si la copie répond moins bien ?",
       "forceUnsure": "Fusionner sans mesures fiables ?",
       "forceHint": "Les mêmes changements partent en production sans s’arrêter à la mesure. Vous pourrez toujours annuler.",
-      "dismiss": "Fermer"
+      "dismiss": "Fermer",
+      "slower": "Fusion arrêtée : la copie est plus lente",
+      "slowerHint": "La production n’a pas changé. Si c’est encore un site presque vide, c’est normal : choisissez « Fusionner quand même ». Sinon, accélérez la copie et réessayez.",
+      "heavier": "Fusion arrêtée : la copie consomme plus",
+      "heavierHint": "La production n’a pas changé. La copie fait plus de requêtes ou utilise plus de mémoire. Si c’est attendu, choisissez « Fusionner quand même »."
     },
     "undo": {
       "action": "Annuler la fusion",
@@ -731,6 +738,11 @@
       "action": "Supprimer la copie",
       "title": "Supprimer « {copy} » ?",
       "hint": "Les fichiers, la base de données et l’adresse de la copie sont supprimés. La production ne change pas. Si vous aviez fusionné cette copie dans la production, cette fusion ne pourra plus être annulée."
+    },
+    "blocked": {
+      "slower": "La page {path} met {copy} sur la copie et {production} en production.",
+      "status": "La page {path} répond {copy} sur la copie et {production} en production.",
+      "errors": "La page {path} échoue sur la copie."
     }
   },
   "guard": {

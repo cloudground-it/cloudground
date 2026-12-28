@@ -199,6 +199,8 @@ export interface GuardSample {
   peak_mem_bytes: number
   errors: number
   requests: number
+  /** The most common HTTP status. */
+  status?: number
 }
 
 export interface GuardComparison {
@@ -218,6 +220,9 @@ export interface GuardReport {
   baseline?: GuardSample[]
   candidate?: GuardSample[]
   paths?: GuardComparison[]
+  /** Pages that answer with errors, or with another status than production. */
+  broken?: string[]
+  thresholds?: { max_slowdown_pct: number, min_slowdown_ms: number }
   measured_at: string
 }
 

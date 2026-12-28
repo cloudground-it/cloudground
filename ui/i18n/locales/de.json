@@ -633,7 +633,10 @@
       "tables": "Die gewählten Tabellen ersetzen die der Produktion, auch alles, was dort seit dem {date} geschrieben wurde.",
       "tablesNoBase": "Die gewählten Tabellen ersetzen die der Produktion, auch alles, was dort seit dem Anlegen der Kopie geschrieben wurde.",
       "action": "In die Produktion übernehmen",
-      "started": "Übernahme gestartet"
+      "started": "Übernahme gestartet",
+      "measuresSlower": "Zuerst werden die Seiten gemessen: Abgebrochen wird nur, wenn eine Seite der Kopie fehlschlägt, und die Produktion bleibt, wie sie ist.",
+      "slower": "Auch übernehmen, wenn die Website langsamer wird",
+      "slowerHint": "Zum Beispiel, wenn in der Produktion noch eine fast leere Website liegt. Schlägt eine Seite der Kopie fehl, wird trotzdem abgebrochen."
     },
     "group": {
       "core": "WordPress",
@@ -662,7 +665,7 @@
       "done": "In {domain} übernommen",
       "doneHint": "Die Änderungen aus „{copy}“ sind in der Produktion.",
       "blocked": "Abgebrochen: Die Kopie schneidet schlechter ab",
-      "blockedHint": "Die Produktion ist unverändert. Sieh dir die Messwerte an, verbessere die Kopie und versuche es erneut.",
+      "blockedHint": "Die Produktion ist unverändert. Verbessere die Kopie und versuche es erneut.",
       "unsure": "Abgebrochen: Messwerte nicht verlässlich",
       "unsureHint": "Die Produktion ist unverändert. Der Server war zu ausgelastet, um gut zu messen: Versuche es später erneut.",
       "untouchedHint": "Die Produktion ist unverändert.",
@@ -678,7 +681,11 @@
       "forceTitle": "Übernehmen, obwohl die Kopie schlechter abschneidet?",
       "forceUnsure": "Ohne verlässliche Messwerte übernehmen?",
       "forceHint": "Dieselben Änderungen gehen in die Produktion, ohne an der Messung zu scheitern. Zurücknehmen kannst du sie immer noch.",
-      "dismiss": "Schließen"
+      "dismiss": "Schließen",
+      "slower": "Abgebrochen: Die Kopie ist langsamer",
+      "slowerHint": "Die Produktion ist unverändert. Liegt dort noch eine fast leere Website, ist das normal: Wähle „Trotzdem übernehmen“. Sonst mach die Kopie schneller und versuche es erneut.",
+      "heavier": "Abgebrochen: Die Kopie verbraucht mehr",
+      "heavierHint": "Die Produktion ist unverändert. Die Kopie braucht mehr Datenbankabfragen oder mehr Speicher. Wenn du das erwartest, wähle „Trotzdem übernehmen“."
     },
     "undo": {
       "action": "Übernahme zurücknehmen",
@@ -731,6 +738,11 @@
       "action": "Kopie löschen",
       "title": "„{copy}“ löschen?",
       "hint": "Dateien, Datenbank und Adresse der Kopie werden gelöscht. Die Produktion ändert sich nicht. Wurde diese Kopie in die Produktion übernommen, lässt sich das danach nicht mehr rückgängig machen."
+    },
+    "blocked": {
+      "slower": "Die Seite {path} braucht {copy} auf der Kopie und {production} in der Produktion.",
+      "status": "Die Seite {path} antwortet auf der Kopie mit {copy}, in der Produktion mit {production}.",
+      "errors": "Die Seite {path} schlägt auf der Kopie fehl."
     }
   },
   "guard": {

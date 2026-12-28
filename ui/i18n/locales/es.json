@@ -633,7 +633,10 @@
       "tables": "Las tablas que elijas sustituyen a las de producción, incluido lo que se ha escrito allí desde el {date}.",
       "tablesNoBase": "Las tablas que elijas sustituyen a las de producción, incluido lo que se ha escrito allí desde que se creó la copia.",
       "action": "Fusionar en producción",
-      "started": "Fusión iniciada"
+      "started": "Fusión iniciada",
+      "measuresSlower": "Primero mide las páginas: solo se detiene si una página de la copia falla, y producción se queda como está.",
+      "slower": "Fusionar aunque el sitio se vuelva más lento",
+      "slowerHint": "Por ejemplo, cuando en producción todavía hay un sitio casi vacío. Si una página de la copia falla, se detiene igualmente."
     },
     "group": {
       "core": "WordPress",
@@ -662,7 +665,7 @@
       "done": "Fusión en {domain} completada",
       "doneHint": "Los cambios de «{copy}» están en producción.",
       "blocked": "Fusión detenida: la copia responde peor",
-      "blockedHint": "Producción no ha cambiado. Mira las mediciones, arregla la copia y vuelve a intentarlo.",
+      "blockedHint": "Producción no ha cambiado. Arregla la copia y vuelve a intentarlo.",
       "unsure": "Fusión detenida: mediciones poco fiables",
       "unsureHint": "Producción no ha cambiado. El servidor estaba demasiado ocupado para medir bien: vuelve a intentarlo más tarde.",
       "untouchedHint": "Producción no ha cambiado.",
@@ -678,7 +681,11 @@
       "forceTitle": "¿Fusionar aunque la copia responda peor?",
       "forceUnsure": "¿Fusionar sin mediciones fiables?",
       "forceHint": "Los mismos cambios pasan a producción sin detenerse en la medición. Siempre podrás deshacerlo.",
-      "dismiss": "Cerrar"
+      "dismiss": "Cerrar",
+      "slower": "Fusión detenida: la copia es más lenta",
+      "slowerHint": "Producción no ha cambiado. Si todavía es un sitio casi vacío, es normal: elige «Fusionar de todos modos». Si no, haz la copia más rápida y vuelve a intentarlo.",
+      "heavier": "Fusión detenida: la copia consume más",
+      "heavierHint": "Producción no ha cambiado. La copia hace más consultas o usa más memoria. Si es lo que esperas, elige «Fusionar de todos modos»."
     },
     "undo": {
       "action": "Deshacer la fusión",
@@ -731,6 +738,11 @@
       "action": "Eliminar la copia",
       "title": "¿Eliminar «{copy}»?",
       "hint": "Se eliminan los archivos, la base de datos y la dirección de la copia. Producción no cambia. Si habías fusionado esta copia con producción, esa fusión ya no se podrá deshacer."
+    },
+    "blocked": {
+      "slower": "La página {path} tarda {copy} en la copia y {production} en producción.",
+      "status": "La página {path} responde {copy} en la copia y {production} en producción.",
+      "errors": "La página {path} falla en la copia."
     }
   },
   "guard": {

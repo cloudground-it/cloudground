@@ -71,8 +71,10 @@ type copyMerge struct {
 	Restored bool   `json:"restored"`
 	Undo     string `json:"undo"`
 	Guard    struct {
-		Verdict string `json:"verdict"`
+		Verdict string   `json:"verdict"`
+		Broken  []string `json:"broken"`
 	} `json:"guard"`
+	reason string // why its job failed
 }
 
 // stagingBench is a copy of the feature site and the two sites' trees.
@@ -85,6 +87,7 @@ type stagingBench struct {
 	cup, pup   string // uploads of the copy and of production
 	theme      string
 	lastReport copyMerge
+	slower     bool // its merges take a copy that is only slower
 }
 
 func (b *stagingBench) url(tail string) string {
@@ -116,6 +119,9 @@ func (b *stagingBench) newest() copyMerge {
 func (b *stagingBench) merge(t *testing.T, items []copyItem, leave map[string][]string, tables ...string) copyMerge {
 	t.Helper()
 	body := map[string]any{"tables": tables, "confirm": b.f.fs, "paths": []string{"/sample-page/"}}
+	if b.slower {
+		body["accept_slower"] = true
+	}
 	var picked []map[string]any
 	for _, it := range items {
 		picked = append(picked, map[string]any{"id": it.ID, "name": it.Name, "digest": it.Digest, "leave": leave[it.ID]})
@@ -129,6 +135,7 @@ func (b *stagingBench) merge(t *testing.T, items []copyItem, leave map[string][]
 		}
 		b.f.h.api.waitTask(taskID(out), 900*time.Second)
 		m := b.newest()
+		m.reason = b.f.h.api.task(taskID(out)).Error
 		if m.Status != "blocked" || m.Guard.Verdict == "block" || try == 3 {
 			t.Logf("merge: %+v", m)
 			return m
@@ -188,6 +195,7 @@ func (h *harness) wordpressStagingMerge(t *testing.T) {
 	h.check(t, "#259: a copy just made differs in nothing", b.compare(t).sides(), "")
 	b.pieces(t)
 	b.putBack(t)
+	b.slowerCopy(t)
 	b.update(t)
 
 	h.check(t, "#259: deleting the copy is accepted", code(h.api.del(b.url(""))), "202")
@@ -325,6 +333,49 @@ func (b *stagingBench) putBack(t *testing.T) {
 	h.check(t, "#259: production serves the release it had", readlink("/srv/sites/"+f.fs+"/current"), before)
 	h.check(t, "#259: production has its own options again", h.wp(f.fsu, f.fp, "option", "get", "blogdescription").Trim(), was)
 	h.check(t, "#259: production answers again", h.get(f.fs, "/sample-page/").CodeStr(), "200")
+}
+
+// slowerCopy: a copy that is only slower stops the merge, unless it was asked
+// to take one; it is then not put back for being slow. A copy that fails
+// stops it all the same.
+func (b *stagingBench) slowerCopy(t *testing.T) {
+	h, f := b.f.h, b.f
+	slow := "/wp-content/mu-plugins/cg-e2e-slow.php"
+	const wait = "if (PHP_SAPI !== 'cli') { usleep(150000); }\n"
+	h.mustWriteAs(t, b.cp+slow, "<?php "+wait, b.cu)
+	defer h.remove(b.cp + slow)
+	clean := h.undo("remove the merge test's slow plugin from production", func() { h.remove(f.fp + slow) })
+	defer clean()
+	item := func() copyItem {
+		for _, it := range b.compare(t).Items {
+			for _, f := range it.Files {
+				if "/"+f.Path == slow {
+					return it
+				}
+			}
+		}
+		return copyItem{}
+	}
+	before := readlink("/srv/sites/" + f.fs + "/current")
+	m := b.merge(t, []copyItem{item()}, nil)
+	h.assert(t, "#268: a slower copy stops the merge", m.Status == "blocked" && len(m.Guard.Broken) == 0, "merge: %+v", m)
+	h.check(t, "#268: production is untouched", readlink("/srv/sites/"+f.fs+"/current"), before)
+	h.assert(t, "#268: the reason names the page and its times", strings.Contains(m.reason, "/sample-page/") && strings.Contains(m.reason, " ms"), "reason: %q", m.reason)
+
+	b.slower = true
+	defer func() { b.slower = false }()
+	m = b.merge(t, []copyItem{item()}, nil)
+	h.check(t, "#268: a merge asked to take a slower copy goes in, and stays", m.Status+" "+m.Undo, "done yes")
+	h.assert(t, "#268: production has the slower code", exists(b.pp+slow), "no %s", b.pp+slow)
+	h.check(t, "#268: production answers after it", h.get(f.fs, "/sample-page/").CodeStr(), "200")
+	h.check(t, "#268: it is undone", b.undo(t, m).Status, "undone")
+	h.assert(t, "#268: undoing takes the slower code away", !exists(b.pp+slow), "%s is still there", b.pp+slow)
+
+	before = readlink("/srv/sites/" + f.fs + "/current")
+	h.mustWriteAs(t, b.cp+slow, "<?php if (PHP_SAPI !== 'cli') { http_response_code(500); exit; }\n", b.cu)
+	m = b.merge(t, []copyItem{item()}, nil)
+	h.assert(t, "#268: a copy that fails stops the merge all the same", m.Status == "blocked" && slices.Equal(m.Guard.Broken, []string{"/sample-page/"}), "merge: %+v", m)
+	h.check(t, "#268: production serves the release it had", readlink("/srv/sites/"+f.fs+"/current"), before)
 }
 
 // update: news from production come to the copy, which keeps its own work and

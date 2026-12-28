@@ -299,7 +299,7 @@ e2e/jar.go	Jar.Len	ALL
 e2e/jar.go	Jar.SetCookies	NONE
 e2e/jar.go	NewJar	ALL
 e2e/jobs_test.go	apiClient.runMaintenance	wordpress slow request|R-4.3 proxies and alerts|R-0.7 reconcile|R-5.2 reload drain|traffic statistics|site resources
-e2e/jobs_test.go	apiClient.task	wordpress slow request|wordpress releases|wordpress backups|wordpress updates|R-4.3 proxies and alerts|F9b site creation|R-0.7 reconcile|R-5.2 reload drain|ubuntu updates|R-4.2 job queue|traffic statistics|site resources
+e2e/jobs_test.go	apiClient.task	wordpress slow request|wordpress staging merge|wordpress releases|wordpress backups|wordpress updates|R-4.3 proxies and alerts|F9b site creation|R-0.7 reconcile|R-5.2 reload drain|ubuntu updates|R-4.2 job queue|traffic statistics|site resources
 e2e/jobs_test.go	apiClient.waitJobState	wordpress slow request|wordpress backups|R-4.3 proxies and alerts|R-0.7 reconcile|R-5.2 reload drain|R-4.2 job queue|traffic statistics|site resources
 e2e/jobs_test.go	harness.jobQueue	R-4.2 job queue
 e2e/layout_test.go	feat.layoutAfterClone	wordpress staging
@@ -468,6 +468,7 @@ e2e/security_test.go	harness.webhookRefusedOnSave	security
 e2e/security_test.go	harness.wooSecurity	woocommerce security
 e2e/server_reboot_test.go	harness.serverReboot	server reboot
 e2e/services_test.go	harness.inGroup	wordpress sftp
+e2e/services_test.go	harness.reloadingPHP	R-2.4 services
 e2e/services_test.go	harness.serviceRows	R-2.4 services
 e2e/services_test.go	harness.services	R-2.4 services
 e2e/services_test.go	harness.shadowVerifies	wordpress sftp
@@ -510,6 +511,7 @@ e2e/staging_copies_test.go	stagingBench.merge	wordpress staging merge
 e2e/staging_copies_test.go	stagingBench.newest	ALL
 e2e/staging_copies_test.go	stagingBench.pieces	wordpress staging merge
 e2e/staging_copies_test.go	stagingBench.putBack	wordpress staging merge
+e2e/staging_copies_test.go	stagingBench.slowerCopy	wordpress staging merge
 e2e/staging_copies_test.go	stagingBench.undo	ALL
 e2e/staging_copies_test.go	stagingBench.update	wordpress staging merge
 e2e/staging_copies_test.go	stagingBench.url	ALL

@@ -59,6 +59,27 @@ func (h *harness) serviceRows() (int, map[string]serviceRow) {
 	return c, m
 }
 
+// reloadingPHP: a site's PHP that systemd calls "reloading" is up. A unit of
+// the same name pattern stays in that state for as long as the check needs.
+func (h *harness) reloadingPHP(t *testing.T) {
+	const unit = "cloudground-php-e2e-reload.service"
+	stop := h.undo("stop the reloading unit", func() { h.run("systemctl", "stop", unit) })
+	defer stop()
+	res := h.run("systemd-run", "--unit="+unit, "--service-type=notify", "--property=NotifyAccess=all", "--collect",
+		"sh", "-c", "systemd-notify --ready && systemd-notify --reloading && exec sleep 80")
+	state := func() string { return h.run("systemctl", "show", "-p", "ActiveState", "--value", unit).Trim() }
+	for end := time.Now().Add(15 * time.Second); state() != "reloading" && time.Now().Before(end); {
+		time.Sleep(200 * time.Millisecond)
+	}
+	_, rows := h.serviceRows()
+	if s := state(); s != "reloading" {
+		h.fail(t, "#269 control: a unit is reloading", "it is %q; systemd-run: %s", s, head([]byte(res.Out), 300))
+		return
+	}
+	php := rows["site-php"]
+	h.assert(t, "#269: PHP that is reloading is not reported as down", !strings.Contains(php.Detail, "e2e-reload"), "site-php: %+v", php)
+}
+
 // services (R-2.4): the services page reads systemd over D-Bus, and a restart
 // returns only once systemd's job has finished. Each value is compared with
 // what systemctl itself reports on the box, not with the API's own answer.
@@ -92,6 +113,8 @@ func (h *harness) services(t *testing.T) {
 	}
 	_, hasPHP := rows["site-php"]
 	h.assert(t, "R-2.4: site PHP masters are summarised", hasPHP, "no site-php row")
+
+	h.reloadingPHP(t)
 
 	before := h.mainPID("nginx.service")
 	h.check(t, "R-2.4: nginx restart is accepted", code(h.api.post("/api/services/nginx/restart", `{}`)), "200")

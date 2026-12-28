@@ -41,7 +41,7 @@ func cpuHeadroom(load1 float64, cpus int) int {
 	return min(max(pct, 0), 100)
 }
 
-// unitActive reads one unit's ActiveState. A systemd that cannot be asked
+// unitActive reads whether one unit runs. A systemd that cannot be asked
 // reads as not running: the load numbers are still worth returning.
 func (o *Ops) unitActive(ctx context.Context, unit string) bool {
 	p, err := o.Systemd.UnitProps(ctx, unit)
@@ -49,5 +49,5 @@ func (o *Ops) unitActive(ctx context.Context, unit string) bool {
 		o.log().Warn("system status: could not read a unit", "unit", unit, "err", err)
 		return false
 	}
-	return p.ActiveState == "active"
+	return p.Up()
 }

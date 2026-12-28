@@ -84,10 +84,19 @@ type UnitProps struct {
 // Exists is false for a unit systemd could not find.
 func (p UnitProps) Exists() bool { return p.LoadState != "" && p.LoadState != "not-found" }
 
+// Up is true for a unit that runs. One that is reloading does: it answers
+// all along, and is `active` again a moment later.
+func (p UnitProps) Up() bool { return up(p.ActiveState) }
+
+func up(activeState string) bool { return activeState == "active" || activeState == "reloading" }
+
 // UnitState is one row of ListUnits.
 type UnitState struct {
 	Name, LoadState, ActiveState, SubState string
 }
+
+// Up is UnitProps.Up.
+func (u UnitState) Up() bool { return up(u.ActiveState) }
 
 // Systemd controls units over D-Bus. Every method waits for what it started.
 type Systemd interface {
