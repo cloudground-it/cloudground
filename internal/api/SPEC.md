@@ -3386,7 +3386,8 @@ an occurrence is raised (a new key, or a new fingerprint) and
 the alert's site as the event's site (events/SPEC.md §2).
 
 The `alerts.notify` job, after evaluating, sends every undismissed alert not
-notified in the last six hours to the `notify_webhook` secret (when set):
+notified in the last six hours (a `vulnerability` alert: in the last seven
+days, §11.6) to the `notify_webhook` secret (when set):
 `POST` JSON `{"text": t, "content": t, "cloudground": {id, level, kind,
 site, task_kind, at}}` (Slack, Discord, Mattermost read `text` or
 `content`), 10 s timeout, in the admins' language (the first enabled admin
@@ -3552,6 +3553,28 @@ day old, and sets the key then: a site is checked every 24 h from when it
 was first seen, so the checks of many sites spread over the day, and one
 that failed waits for the next day. `wp.vulncheck` takes the lock
 `security:vulncheck`: one check runs at a time on the server.
+
+An update of the site through the panel (`wp.update`,
+`wp.update.scheduled`, §6.2.3) queues a check when it ends, rolled back or
+not, and sets the key: what the update fixed leaves the site's page and the
+alerts within minutes, not at the next day's check. Its dedup key is its own
+(`wp.vulncheck:<site>:updated`): a check already running may have read the
+versions from before the update, so it is not joined.
+
+**Reminders.** A vulnerability waits for an update, often for days, and a
+message every six hours per site only teaches people to ignore the alerts.
+So a `vulnerability` alert is sent when it is raised (a changed set of
+findings is a new alert, §11.1) and then once every seven days while it is
+open, on every channel (§11.3, §14.4):
+
+- When one reminder is due, the other vulnerability alerts last sent at least
+  half that time ago go with it, and from then on they are due together: many
+  sites are one message a week, not one each.
+- A reminder is sent only on a check that ended in the last hour, complete or
+  failed. Otherwise the checks of its sites are queued, setting their keys,
+  and the reminder waits for a later run of `alerts.notify`: a site updated
+  from its own WordPress, which the panel does not see, is not reported again.
+- With the switch off nothing can confirm a finding, so no reminder is sent.
 
 **Cost** (to measure on the VPS, `bench/security-scans.md`): one wp-cli
 run of `core version`, `plugin list` and `theme list` in the site's slice,

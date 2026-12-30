@@ -298,7 +298,7 @@ Locks as in §3. "Resumable" = has `Run`; "rerun" = `Rerun`.
 | `devmode.sweep` | — | — | rerun | quiet | ends the development mode of the sites whose time has passed (internal/api/SPEC.md §3.15) |
 | `wp.update.sweep` | — | — | rerun | quiet | enqueues the due `wp.update.scheduled` jobs (internal/api/SPEC.md §6.2.3) |
 | `site.malwarescan` | site | `security:malwarescan` | rerun | | background when the sweep queues it; payload `{site_id}`; dedup `site.malwarescan:<site>`; one at a time on the server; updates the signatures (at most daily), scans the site's tree in its sandbox, changes nothing on it |
-| `wp.vulncheck` | site | `security:vulncheck` | rerun | | background when the sweep queues it; payload `{site_id}`; dedup `wp.vulncheck:<site>`; one at a time on the server; reads the site, changes nothing on it |
+| `wp.vulncheck` | site | `security:vulncheck` | rerun | | background when the sweep, an update's end or a due reminder queues it; payload `{site_id}`; dedup `wp.vulncheck:<site>`, after an update `wp.vulncheck:<site>:updated`; one at a time on the server; reads the site, changes nothing on it |
 | `certificate.sweep` | — | `panel` | rerun | quiet | reads every certificate's expiry, enqueues `certificate.renew` for the due ones, renews the panel's |
 | `certificate.renew` | site | `site` | rerun | quiet | |
 | `drift.scan` | — | `maintenance:render` | rerun | quiet | |

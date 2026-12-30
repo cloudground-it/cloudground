@@ -141,6 +141,7 @@ func (s *Server) safeWPUpdate(ctx context.Context, site state.Site, what, locked
 	// From here the site changes: the health check and a rollback must
 	// run whatever happens to the job.
 	ctx = context.WithoutCancel(ctx)
+	defer s.checkVulnsAfterUpdate(site) // updated, half updated or rolled back
 	step(50, "Updating "+what+" on "+site.Domain)
 	updateErr := agentrpc.Into(ctx, s.Agent, agentrpc.WPUpdate, rpc.WPParams{Site: site, What: what}, nil)
 	if updateErr != nil {

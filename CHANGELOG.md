@@ -7,6 +7,15 @@ nothing else.
 Entries say what a person running the panel will notice. The reasons and the measurements are in
 the commits.
 
+## v1.3.1
+
+- **fewer emails about vulnerable plugins**: the same alert came back every six hours, once per site,
+  until the plugin was updated. Now it's sent when the vulnerability is found, then once a week while
+  it's still there, with all your sites in one message. The other alerts still come back every six hours.
+- **an alert goes away once you've updated**: a WordPress update made from the panel is followed by a new
+  vulnerability check, instead of waiting for the next day's. If you update from WordPress itself, the
+  panel checks again before it sends a reminder.
+
 ## v1.3.0
 
 - **a merge can take a slower copy from the start**: a finished site is always slower than the nearly

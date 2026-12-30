@@ -56,7 +56,8 @@ const (
 	certErrorWindow = 3 * 24 * time.Hour
 	// failedTaskWindow is how long a failed task stays an alert.
 	failedTaskWindow = 24 * time.Hour
-	// notifyEvery is how often one alert may be sent to the webhook.
+	// notifyEvery is how often one alert may be sent; a vulnerability alert
+	// waits longer (vulnRemindEvery).
 	notifyEvery = 6 * time.Hour
 	// alertDebounce gathers the events of one change into one evaluation.
 	alertDebounce = time.Second
@@ -461,9 +462,13 @@ func (s *Server) notifyAlerts(ctx context.Context) {
 	if hook == "" && len(recipients) == 0 {
 		return
 	}
-	due, err := s.Store.AlertsToNotify(time.Now().Add(-notifyEvery))
-	if err != nil || len(due) == 0 {
+	now := time.Now()
+	due, err := s.Store.AlertsToNotify(now.Add(-notifyEvery))
+	if err != nil {
 		s.logIfErr(err, "AlertsToNotify")
+		return
+	}
+	if due = s.holdVulnReminders(due, now); len(due) == 0 {
 		return
 	}
 	lang := s.notifyLocale()

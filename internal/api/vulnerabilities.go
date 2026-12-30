@@ -34,6 +34,11 @@ const (
 	vulnLock = "security:vulncheck"
 	// vulnAlertNames is how many components an alert names.
 	vulnAlertNames = 3
+	// vulnRemindEvery is how often an open vulnerability alert is sent
+	// again: it waits for an update, not for someone to run to the server.
+	vulnRemindEvery = 7 * 24 * time.Hour
+	// vulnFreshFor is how recent a site's check must be for its reminder.
+	vulnFreshFor = time.Hour
 )
 
 func vulnScheduleKey(id int64) string { return "vulncheck:site:" + strconv.FormatInt(id, 10) }
@@ -107,14 +112,89 @@ func (s *Server) queueVulnChecks(sites []state.Site) (int, error) {
 	return queued, nil
 }
 
-// enqueueVulnCheck queues the check of a site; one already queued or
-// running is joined.
-func (s *Server) enqueueVulnCheck(siteID int64, background bool) (state.Job, error) {
-	return s.Jobs.Enqueue(jobs.Spec{
+// vulnCheckSpec is the check of a site as a job.
+func vulnCheckSpec(siteID int64, background bool) jobs.Spec {
+	return jobs.Spec{
 		Kind: "wp.vulncheck", SiteID: siteID, Locks: []string{vulnLock}, Background: background,
 		DedupKey: "wp.vulncheck:" + strconv.FormatInt(siteID, 10),
 		Payload:  sitePayload{SiteID: siteID},
-	})
+	}
+}
+
+// enqueueVulnCheck queues the check of a site; one already queued or
+// running is joined.
+func (s *Server) enqueueVulnCheck(siteID int64, background bool) (state.Job, error) {
+	return s.Jobs.Enqueue(vulnCheckSpec(siteID, background))
+}
+
+// checkVulnsAfterUpdate queues the check of a site whose plugins, themes or
+// core the panel has just updated, so what the update fixed does not stay
+// an alert until the next day. It does not join a check already running,
+// which may have read the versions from before the update.
+func (s *Server) checkVulnsAfterUpdate(site state.Site) {
+	if on, err := s.vulnCheckOn(); err != nil || !on || !vulnTarget(site) {
+		s.logIfErr(err, "PanelSettings")
+		return
+	}
+	spec := vulnCheckSpec(site.ID, true)
+	spec.DedupKey += ":updated"
+	if _, err := s.Jobs.Enqueue(spec); err != nil {
+		s.logIfErr(err, "wp.vulncheck after an update")
+		return
+	}
+	s.logIfErr(s.Store.MarkScheduleRun(vulnScheduleKey(site.ID)), "MarkScheduleRun")
+}
+
+// holdVulnReminders takes out of due the vulnerability alerts that were sent
+// before and are not to be sent again now (SPEC.md §11.6). Once one of them
+// is vulnRemindEvery old, those at least half as old go with it, so the
+// reminders of many sites end up in one message; and none goes before its
+// site's versions have been read again.
+func (s *Server) holdVulnReminders(due []state.Alert, now time.Time) []state.Alert {
+	var out, reminders []state.Alert
+	owed := false
+	for _, a := range due {
+		if a.Kind != "vulnerability" || a.NotifiedAt == nil {
+			out = append(out, a)
+			continue
+		}
+		if age := now.Sub(*a.NotifiedAt); age >= vulnRemindEvery/2 {
+			reminders = append(reminders, a)
+			owed = owed || age >= vulnRemindEvery
+		}
+	}
+	if !owed || !s.vulnsJustChecked(reminders, now) {
+		return out
+	}
+	return append(out, reminders...)
+}
+
+// vulnsJustChecked reports whether the site of every one of alerts was
+// checked in the last vulnFreshFor, complete or not, and queues the check
+// of those that were not. With the check turned off none can be.
+func (s *Server) vulnsJustChecked(alerts []state.Alert, now time.Time) bool {
+	if on, err := s.vulnCheckOn(); err != nil || !on {
+		s.logIfErr(err, "PanelSettings")
+		return false
+	}
+	reports, err := s.Store.VulnReports()
+	if err != nil {
+		s.logIfErr(err, "VulnReports")
+		return false
+	}
+	fresh := true
+	for _, a := range alerts {
+		if now.Sub(reports[a.SiteID].AttemptedAt) < vulnFreshFor {
+			continue
+		}
+		fresh = false
+		if _, err := s.enqueueVulnCheck(a.SiteID, true); err != nil {
+			s.logIfErr(err, "wp.vulncheck before a reminder")
+			continue
+		}
+		s.logIfErr(s.Store.MarkScheduleRun(vulnScheduleKey(a.SiteID)), "MarkScheduleRun")
+	}
+	return fresh
 }
 
 // runVulnCheck is the wp.vulncheck job: the site's versions from wp-cli
