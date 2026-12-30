@@ -171,7 +171,7 @@ internal/api/server_reboot.go          server reboot
 internal/api/planned_reboot.go         server reboot
 internal/api/drift_service.go          wordpress status and drift, security, R-0.7 reconcile
 internal/api/site_wordpress.go         woocommerce, wordpress cache, wordpress sftp, wordpress backups, migration import, wordpress releases, wordpress updates
-internal/api/wp_updates.go             wordpress updates
+internal/api/wp_updates.go             wordpress updates, wordpress vulnerabilities
 internal/api/users.go                  security, R-4.3 accounts, panel passkeys
 # The suite never reaches the release feed; it checks the channel it reports.
 internal/api/release_check.go          R-6.3 release channel
